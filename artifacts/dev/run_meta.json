@@ -1,0 +1,78 @@
+{
+  "stages": {
+    "01_rct_audit_and_split": {
+      "seconds": 17.23,
+      "peak_rss_gb": 2.036,
+      "n_loaded": 1000000,
+      "sampling_ratio": 0.07153284587990837,
+      "n_split": {
+        "train": 600000,
+        "valid": 200000,
+        "test": 200000
+      }
+    },
+    "02_baseline_vs_uplift": {
+      "seconds": 266.2,
+      "peak_rss_gb": 1.43,
+      "n_train": 600000,
+      "model_seconds": {
+        "response": 3.07,
+        "s_learner": 3.56,
+        "t_learner": 4.41,
+        "x_learner": 6.1,
+        "dr_learner": 4.38,
+        "ipw_to": 4.18,
+        "causal_forest": 29.42
+      }
+    },
+    "03_evaluation_and_bootstrap": {
+      "seconds": 100.76,
+      "peak_rss_gb": 0.832,
+      "champion": "dragonnet",
+      "n_boot": 500,
+      "bootstrap_seconds": 52.3
+    },
+    "04_segment_profiling": {
+      "seconds": 0.72,
+      "peak_rss_gb": 0.475,
+      "champion": "dragonnet",
+      "surrogate_r2": 0.649250913761739
+    },
+    "05_budget_optimization": {
+      "seconds": 7.19,
+      "peak_rss_gb": 0.56,
+      "champion": "dragonnet"
+    },
+    "06_online_ab_plan": {
+      "seconds": 3.24,
+      "peak_rss_gb": 0.462,
+      "champion": "dragonnet",
+      "cuped_reduction": 0.3337322641142444
+    },
+    "02_baseline_vs_uplift[dragonnet]": {
+      "seconds": 15.89,
+      "peak_rss_gb": 0.996,
+      "n_train": 600000,
+      "model_seconds": {
+        "dragonnet": 8.26
+      }
+    }
+  },
+  "hardware": {
+    "platform": "macOS-15.6-arm64-arm-64bit",
+    "machine": "arm64",
+    "cpu_count": 10,
+    "python": "3.12.16",
+    "memory_total_gb": 17.179869184,
+    "memory_available_gb": 4.567023616,
+    "packages": {
+      "numpy": "2.3.5",
+      "pandas": "3.1.2",
+      "scipy": "1.18.1",
+      "sklearn": "1.9.1",
+      "lightgbm": "4.7.0",
+      "econml": "0.17.1",
+      "pyarrow": "26.0.1"
+    }
+  }
+}

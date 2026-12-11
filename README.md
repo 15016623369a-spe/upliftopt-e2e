@@ -1,0 +1,108 @@
+# UpliftOpt-E2E：千万级因果增益建模、预算分配与实验验证系统
+
+基于 **Criteo Uplift v2.1**（1,398 万行广告 RCT，处理组 85% / 对照组 15%）与 **Hillstrom**（6.4 万行三臂邮件 RCT），
+从随机化审计一路做到线上灰度方案：RCT 审计与 IV-LATE → 防穿越守卫 → 树模型元学习器 + 因果森林 + PyTorch DragonNet →
+手写 Qini / AUUC 与配对 Bootstrap → 人群画像 → 线性规划、百万级拉格朗日对偶与 24 时段在线 Pacing → CUPAC 降方差的 A/B 设计。
+完整复盘见 [reports/causal_uplift_report.md](reports/causal_uplift_report.md)。
+
+```mermaid
+flowchart LR
+    A["RCT 审计<br/>SRM · SMD/KS<br/>ITT vs IV-LATE<br/>e(X) 加权校正"] --> B["causal_guard<br/>拦截 exposure / 结果列 / ID<br/>联合分层切分"]
+    B --> C["建模<br/>Response 基线 · S/T/X/DR/IPW-TO<br/>Causal Forest · DragonNet"]
+    C --> D["评估<br/>手写 Qini / AUUC / Uplift@K<br/>500 次配对 Bootstrap + Holm<br/>e(X) 加权效应量"]
+    D --> E["人群画像<br/>高/中/低/负增益<br/>代理决策树"]
+    D --> F["预算决策<br/>效率前沿 · Hillstrom 多臂 LP<br/>百万级对偶 · 24h 在线 Pacing"]
+    F --> G["上线验证<br/>e(X) 加权策略价值<br/>CUPAC 样本量 · 灰度门禁"]
+```
+
+<!-- RESULTS:START -->
+## 核心结论（自动生成自 `artifacts/*.json`）
+
+- **拼接实验的隐性偏差**：Criteo v2.1 由处理比例不同的子实验拼接。按交叉拟合 e(X) 校正后，visit 的 ITT = 0.749 pp、LATE = 21.24 pp；朴素组间差口径分别是 1.034 pp 与 28.70 pp，高出约 38%。
+- **模型**：Valid 选出的冠军 **X-Learner** 的 Test Qini = 0.0950，500 次配对 Bootstrap + Holm 校正下显著优于 4 / 7 个对照模型（含 Response 基线，ΔQini = +0.0097）。
+- **深度因果网络**：PyTorch DragonNet 与 X-Learner 的 ΔQini = -0.0007（p = 0.758）——没有显著差异；在 12 维稠密表格上，深度表征没有带来显著收益。
+- **预算**：只触达 10% 用户时，冠军带来 17,220 次增量访问，Response 基线 14,238 次（+21%，e(X) 加权）。
+- **百万级预算分配**：2,795,919 用户的拉格朗日对偶 151.6 ms 求解、预算贴合误差 9.6e-05%；流量超预期 25% 的 24 时段仿真里，静态阈值在第 20 时花光预算，在线对偶梯度拿到全知上界的 99.0%（静态 88.9%）。
+- **上线**：10% 预算下冠军策略比响应模型策略的人群访问率高 +1.94%（CI 不含 0），CUPAC 把所需样本量降低 33.7%（每组 584,107 人，约 23 天）。
+
+![Qini 与 Uplift 曲线](artifacts/qini_auuc_curves_test.png)
+
+![预算效率前沿](artifacts/budget_frontier_criteo.png)
+
+![24 时段在线 Pacing](artifacts/online_pacing_simulation.png)
+
+<!-- RESULTS:END -->
+
+## 快速开始
+
+```bash
+conda env create -f environment.yml
+conda activate uplift
+pytest -v
+bash scripts/run_all.sh --smoke
+```
+
+数据获取见 [scripts/download_instructions.md](scripts/download_instructions.md)（含 sha256 校验）。放好后：
+
+```bash
+bash scripts/run_all.sh --dev
+bash scripts/run_all.sh --full
+```
+
+每个脚本自行定位项目根目录，无需设置 `PYTHONPATH`。依赖的实际版本见 [requirements.txt](requirements.txt)。
+只想补训练 DragonNet、复用其余模型已落盘的预测分时：`python experiments/02_baseline_vs_uplift.py --full --models dragonnet`。
+
+## 三档运行规模
+
+| 模式 | Criteo 样本 | Bootstrap | 因果森林训练行数 | DragonNet | 产物目录 | 数据要求 |
+|---|---|---|---|---|---|---|
+| `--smoke` | 5 万（按 treatment×visit×conversion 联合分层） | 100 | 2 万 | 3 轮，批 1,024 | `artifacts/smoke/` | 缺真实数据时自动用合成夹具并打 `SYNTHETIC_DO_NOT_REPORT` 标记 |
+| `--dev` | 100 万 | 500 | 20 万 | ≤ 20 轮，批 8,192 | `artifacts/dev/` | 仅真实数据 |
+| `--full` | 全量 13,979,592 | 500 | 100 万（分层子抽样，耗时如实记录） | ≤ 20 轮，批 8,192 | `artifacts/`、`reports/` | 仅真实数据，核对官方行数与可用内存 |
+
+每阶段耗时、峰值内存、硬件与包版本写入 `run_meta.json`。正式报告只由 `--full` 的真实数据产物生成；smoke / dev 生成 `artifacts/<mode>/report_preview.md` 预览。
+
+## 流程
+
+| 脚本 | 内容 | 主要产物 |
+|---|---|---|
+| `01_rct_audit_and_split.py` | SRM、12 特征 SMD/KS、朴素与 e(X) 加权的 ITT / Wald LATE（95% CI）、依从者分解、`treatment*2+visit` 联合分层切分；Hillstrom 三臂审计 | `rct_audit.json`、`rct_balance_smd_ks.png`、`rct_itt_vs_late.png` |
+| `02_baseline_vs_uplift.py` | Valid 调参的 LightGBM 底座；5 折交叉拟合 μ0/μ1/e；Response、S、T、X、DR、IPW-TO、Causal Forest、DragonNet；conversion 消融；Hillstrom 每臂 X-Learner；`--models` 增量训练 | `model_training.json` |
+| `03_evaluation_and_bootstrap.py` | Valid 选冠军；Test 上 Qini / AUUC（排序口径）与 e(X) 加权的 Uplift@K、10 分位表；500 次配对 Bootstrap + Holm；加权 Qini 稳健性；conversion 方差对比 | `evaluation_summary.json`、`model_comparison.csv`、`qini_auuc_curves_test.png`、`uplift_deciles_test.png`、`bootstrap_ci_forest.png` |
+| `04_segment_profiling.py` | 高 / 中 / 低 / 负增益分群（预测 vs e(X) 加权实测）、营销四类型、响应模型补贴浪费、Valid 上拟合的代理决策树 | `segment_profile.json`、`segment_uplift.png`、`segment_feature_heatmap.png` |
+| `05_budget_optimization.py` | e(X) 加权预算前沿（增量 / ROI / iCAC）、V×C 敏感性、Hillstrom 多臂 LP vs 贪心 vs 对偶、百万级拉格朗日对偶（含精确 LP 交叉验证）、24 时段在线 Pacing（静态 / 在线对偶梯度 / PID / 全知上界） | `budget_optimization.json`、`budget_frontier_criteo.png`、`online_pacing_simulation.png`、`lp_allocation_hillstrom.png`、`sensitivity_*.png` |
+| `06_online_ab_plan.py` | e(X) 加权 Hájek 策略价值（与 5.1 节交叉断言）、预算扫描、MDE 样本量与天数、CUPED（CUPAC）与 2000 次仿真、灰度门禁参数 | `ab_plan.json`、`ab_sample_size_cuped.png` |
+
+## 关键工程设计与方法取舍
+
+- **防穿越**：`src/data/causal_guard.py` 在每个特征矩阵入模前拦截 `exposure`、非目标结果列、处理变量（S-Learner 显式放行）、ID 类列，并检查白名单（仅 f0–f11）与“改名穿越”。`exposure` 只在 `01` 的 LATE 估计中出现。
+- **不平衡 T/C 的数学口径**：Qini 用比例缩放 `G(k) = Y_T(k) − Y_C(k)·N_T(k)/N_C(k)`；转换结果用 `Y* = Y(T−e)/(e(1−e))`；单测证明零效应下未缩放公式会给出约 0.7·k 的虚假增量、朴素 50/50 标签在 e=0.85 时有偏。
+- **子实验拼接与加权口径**：Criteo 的 12 个特征 |SMD| 均 < 0.05，但都在超大样本下统计显著——数据由多个处理比例不同的增量实验拼接。全报告的效应量（ITT/LATE 校正值、Uplift@K、分位表、人群画像、预算前沿、策略价值）都用交叉拟合 e(X) 加权、各臂自归一化的 Hájek 估计；排序指标 Qini / AUUC 沿用标准未加权定义，另给加权版作稳健性。
+- **交叉拟合**：X / DR / IPW 的伪结果全部来自 5 折 OOF 的 μ0、μ1、e；用纯噪声 + 极易过拟合的树验证 OOF 预测与自身标签无关。
+- **隔离**：调参、早停（含 DragonNet）、冠军选择、校准只用 Valid；Test 只做最终评估与预算仿真。
+- **并列得分**：所有分位 / Top-K 计算都把跨越切点的并列组按比例分摊（等价于随机打散的期望），结果与数据行序无关；按行序打破并列会在 IPW-TO 这类大面积并列的预测上“制造”虚假的 Sleeping Dogs（有专门单测）。
+- **Bootstrap 加速**：指标在预排序上用重抽样计数作权重，O(n) 完成一次重抽样，与按下标重抽样逐位一致（有单测）；全量 Test（约 280 万行）× 8 模型 × 500 次。
+- **DragonNet**：共享表征 + Q0/Q1/倾向三头 + 靶向正则；预处理只在 Train 拟合；MPS / CUDA / CPU 自动选择；`--models dragonnet` 增量训练前校验已存预测分与当前切分逐行对齐。PyTorch 取自 conda-forge，与 LightGBM 共用同一个 OpenMP 运行时（pip 版 torch 自带的 libomp 会与之冲突）。
+- **对偶与 Pacing**：二分 λ 后按 (v/c, 原始得分) 补齐边际并列组，280 万用户毫秒级求解、预算贴合误差 < 0.1%，并在子样本上与 HiGHS 精确 LP 交叉验证；在线配速的目标曲线取参考日的历史花费占比而非流量占比。Pacing 的流量 / 质量构造全部在 `config.yaml` 中声明，是方法层面的仿真。
+- **因果森林**：全量下按 (T, Y) 分层子抽样 100 万行（约 12% 的训练集）训练，并在 25 万 / 50 万行上计时给出缩放曲线；conversion 消融不训练因果森林（`modes.*.secondary_cf`）。
+- **多臂 LP 用 Hillstrom**（真实三臂数据），成本与毛利率为 `config.yaml` 中的显式假设。
+- **响应模型**只在处理组上拟合 P(Y=1 | X, T=1)，模拟“按历史已触达用户转化率打分”的常见业务基线。
+- **econml 并行**：所有入口统一设 `OMP_WAIT_POLICY=PASSIVE`，避免 LightGBM 的 OpenMP 自旋等待抢占 econml 的 joblib 并行（受控对照见 `artifacts/engineering_benchmark.json`）。
+- **Criteo 下载源**：官方 `go.criteo.net` 重定向到的 Azure Blob 可能 SSL 握手失败，可改用 Criteo 官方 HuggingFace 账号发布的同一文件，sha256 一致（见下载说明）。
+
+## 测试
+
+```bash
+pytest -v
+```
+
+| 文件 | 覆盖 |
+|---|---|
+| `test_causal_guard.py` | exposure / 交叉结果列 / treatment / ID 列拦截，白名单、改名穿越，联合分层切分零重叠且比例一致 |
+| `test_uplift_metrics.py` | 手算小例、端点恒等式、85/15 下随机 Qini≈0、未缩放公式的偏差、完美排序 = 1、并列得分与行序无关、Uplift@K、分位表与 Spearman（对照 scipy）、e(X) 加权口径（常数 e 退化、子实验拼接下无偏）、加权快速路径 = 下标重抽样、配对检验、Holm |
+| `test_rct_audit.py` | Wald LATE 恢复已知依从者效应、ITT = 依从率 × LATE、朴素曝光比较的偏差、依从者分解恒等式、加权 ITT / LATE 校正子实验拼接、交叉拟合 e(X)、SRM、分层抽样 |
+| `test_meta_learners.py` | IPW 转换结果无偏且朴素标签有偏、DR 双稳健、分层折、交叉拟合不记忆自身、X / DR 能恢复异质性 |
+| `test_deep_uplift.py` | DragonNet 输出维度与数值有效、靶向正则的梯度流（ε 与倾向头）、预处理只用 Train 统计量、合成数据上恢复异质性排序 |
+| `test_ab_design.py` | 常数 p 的 HT 有偏、e(X) 加权 Hájek 无偏；无负效应时策略价值不高于全部触达；增量分解一致；线性化 SE；并列得分按比例分摊 |
+| `test_budget_allocator.py` | LP 满足预算与单客约束且 ≥ 贪心、LP 严格优于贪心的反例、对偶与 LP 一致、只发正收益、IPW 策略价值无偏、加权前沿无偏、PAVA、样本量公式与 CUPED |
+| `test_pacing.py` | 对偶解预算贴合 < 0.1%（含大面积并列）、不劣于等成本排序、Pacing 预算硬约束永不突破、流量超预期时静态阈值提前耗尽而在线对偶 / PID 撑到晚高峰 |

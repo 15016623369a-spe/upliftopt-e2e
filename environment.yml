@@ -1,0 +1,18 @@
+name: uplift
+channels: [conda-forge]
+dependencies:
+  - python=3.12
+  - numpy<2.4
+  - pandas
+  - pyarrow
+  - scipy
+  - scikit-learn
+  - lightgbm
+  - econml=0.17.1
+  - pytorch=2.15.0           # conda-forge 版：与 LightGBM 共用 OpenMP 运行时（pip 版自带 libomp 会冲突）
+  - matplotlib
+  - seaborn
+  - pyyaml
+  - pytest
+  - joblib
+  - psutil

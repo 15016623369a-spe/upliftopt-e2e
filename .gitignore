@@ -1,0 +1,15 @@
+# 数据（原始数据与派生 Parquet 不入库，按 scripts/download_instructions.md 获取）
+data/raw/*
+data/processed/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+data/synthetic/
+# 运行产物：smoke 只用于 CI 烟测
+artifacts/smoke/
+logs/
+# 内部开发规范
+AGENTS.md
+# Python / 系统
+__pycache__/
+.pytest_cache/
+.DS_Store

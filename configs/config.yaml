@@ -1,0 +1,143 @@
+# UpliftOpt-E2E 全局配置。所有业务假设（成本、客单价、流量）都在此显式给出，报告中的数字均由此推导。
+seed: 42
+
+data:
+  criteo:
+    raw_file: criteo-research-uplift-v2.1.csv.gz
+    cache_file: criteo_full.parquet          # 全量 Parquet 缓存，写在 data/processed/ 下
+    expected_rows: 13979592                  # v2.1 官方行数；--full 模式下核对
+    sha256: 2716e1bf0fd157a93b5bf86924d9088419dfbac2022c6cd90030220634f616dc
+    design_treatment_ratio: 0.85             # 实验设计的处理组比例（SRM 检验的期望值）
+  hillstrom:
+    raw_file: Hillstrom.csv
+    expected_rows: 64000
+    arms: {"No E-Mail": 0, "Mens E-Mail": 1, "Womens E-Mail": 2}
+    design_arm_ratio: [0.3333333333, 0.3333333333, 0.3333333334]
+    columns: {treatment: arm, post_treatment: [], outcomes: [visit, conversion, spend], id_like: [id, user_id]}
+    lgbm: {num_leaves: 15, min_child_samples: 200}   # 6.4 万行小样本用更强的正则，迭代数仍由 Valid 早停决定
+    model: x_learner                                  # 每个邮件臂 vs 不发邮件各拟合一个 X-Learner（结果 = spend）
+
+columns:
+  features: [f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11]   # 仅限处理前协变量
+  treatment: treatment
+  post_treatment: [exposure]               # 只允许在 01 中用于 LATE（Wald）估计
+  outcomes: [visit, conversion]
+  id_like: [id, user_id, index, row_id, timestamp, date]
+
+target: visit                               # 主目标：visit（4.7%，排序区分度清晰）
+secondary_target: conversion                # 消融：稀疏 conversion（0.29%）的方差挑战
+
+split: {train: 0.60, valid: 0.20, test: 0.20}   # 以 treatment*2 + outcome 为联合分层键
+
+modes:
+  smoke: {n_rows: 50000,   n_boot: 100, tune_rows: 30000,   cf_max_train: 20000,   cf_scaling: [5000, 10000],     secondary_cf: false, dl_max_epochs: 3,  dl_batch: 1024}
+  dev:   {n_rows: 1000000, n_boot: 500, tune_rows: 600000,  cf_max_train: 200000,  cf_scaling: [50000, 100000],   secondary_cf: false, dl_max_epochs: 20, dl_batch: 8192}
+  full:  {n_rows: null,    n_boot: 500, tune_rows: 1000000, cf_max_train: 1000000, cf_scaling: [250000, 500000], secondary_cf: false, dl_max_epochs: 20, dl_batch: 8192}
+
+runtime:
+  n_jobs: 8
+  min_free_memory_gb: 4.0                   # --full 前检测可用内存，不足则中止并提示改用 --dev
+
+lgbm:                                       # 所有学习器共用的 LightGBM 底座；网格只在 Valid 上选
+  base:
+    learning_rate: 0.05
+    n_estimators: 3000
+    subsample: 0.8
+    subsample_freq: 1
+    colsample_bytree: 0.9
+    reg_lambda: 1.0
+    max_bin: 255
+  grid:
+    num_leaves: [15, 31, 63]
+    min_child_samples: [100, 1000]
+  early_stopping_rounds: 50
+
+audit_propensity:                           # 01 审计用交叉拟合 e(X)：只用于第 1 节加权 ITT / LATE，不参与建模
+  n_folds: 5
+  n_estimators: 200
+  learning_rate: 0.1
+  num_leaves: 31
+  min_child_samples: 1000
+
+causal:
+  n_folds: 5                                # X / DR / IPW 伪结果的 K 折交叉拟合
+  propensity: lgbm                          # lgbm（交叉拟合估计）| constant（设计概率）
+  propensity_clip: [0.05, 0.95]
+  response_train_on: treated                # 响应模型只在处理组上拟合 P(Y=1|X)
+
+dragonnet:                                  # PyTorch DragonNet（共享表征 + Q0/Q1/倾向三头 + 靶向正则）
+  hidden: 200
+  head_hidden: 100
+  dropout: 0.1
+  alpha: 1.0                                # 倾向得分头损失权重
+  beta: 1.0                                 # 靶向正则权重
+  lr: 0.001
+  weight_decay: 0.0001
+  patience: 4                               # Valid Qini 连续不提升的 epoch 数
+  device: auto                              # mps → cuda → cpu
+  clip: [0.05, 0.95]                        # clever covariate 中 ê 的裁剪
+  quantile_clip: [0.005, 0.995]             # 特征分位截断（只在 Train 上拟合）
+
+causal_forest:
+  n_estimators: 200
+  min_samples_leaf_frac: 0.0005             # 叶子最小样本 = max(20, 比例 × 训练行数)
+  max_depth: 12
+  max_samples: 0.45
+  cv: 3
+  honest: true
+  predict_chunk: 500000
+
+metrics:
+  k_list: [0.1, 0.2, 0.3, 0.5]
+  n_bins: 10
+  qini_normalize: true                      # 全文唯一口径：Qini 系数 = (模型 - 随机) / (完美 - 随机) 面积
+  alpha: 0.05
+
+segments:                                   # 四象限：预测增益 < 0 为负增益；正增益按三分位切高/中/低
+  surrogate_tree_depth: 3
+
+budget:
+  fractions: [0.10, 0.20, 0.30, 0.40, 0.50, 0.70, 1.00]
+  criteo:                                   # 单臂（Criteo 广告触达）单位经济假设
+    value_per_visit: 3.0                    # 每次增量访问带来的价值 V
+    cost_per_user: 0.02                     # 每触达一人的成本 C
+    value_grid: [1.0, 2.0, 3.0, 4.0, 6.0, 8.0]
+    cost_grid: [0.005, 0.01, 0.02, 0.03, 0.05, 0.08]
+  hillstrom:                                # 多臂 LP（Hillstrom 邮件营销）
+    outcome: spend
+    margin: 0.30                            # 增量消费的毛利率（客单价 V 的换算口径）
+    arm_costs: {"Mens E-Mail": 0.12, "Womens E-Mail": 0.06}
+    budget_fracs: [0.05, 0.10, 0.20, 0.30, 0.50, 0.75, 1.00]   # 占“全员发最贵邮件”总成本的比例
+    margin_grid: [0.15, 0.20, 0.25, 0.30, 0.40, 0.50]
+    cost_multiplier_grid: [0.5, 0.75, 1.0, 1.5, 2.0, 3.0]
+    sensitivity_budget_frac: 0.30
+
+pacing:                                     # 5.3 节：百万级对偶分配与 24 时段在线 Pacing（仿真构造全部在此声明）
+  value_per_visit: 3.0                      # 每次增量访问的价值 V（与 5.1 节一致）
+  cost_tiers: [0.015, 0.020, 0.030]         # 触达成本按响应模型得分（活跃度代理）三分位：低 / 中 / 高活跃；切点取自 Valid
+  budget_frac: 0.15                         # 日预算 = 15% × 全员触达总成本（静态对偶与 Pacing 共用）
+  lp_check_rows: 50000                      # 在该规模子样本上用 HiGHS 精确 LP 与对偶解交叉验证
+  traffic_surge: 1.25                       # 当日实际流量 / 预测流量：预算按预测流量制定，静态阈值按参考日校准
+  quality_tilt: 1.5                         # 用户分配到时段：P(h|i) ∝ w_h · exp(tilt · u_i · s_h)，u_i 为价值分位 - 0.5
+  traffic_weights: [0.35, 0.25, 0.20, 0.18, 0.20, 0.30, 0.55, 0.85, 1.10, 1.20, 1.15, 1.10,
+                    1.20, 1.10, 1.00, 1.00, 1.10, 1.25, 1.45, 1.60, 1.65, 1.50, 1.10, 0.70]   # 早晚双峰
+  quality_profile: [-0.6, -0.8, -1.0, -1.0, -1.0, -0.8, -0.4, 0.0, 0.2, 0.1, 0.0, 0.0,
+                    0.1, 0.0, -0.1, 0.0, 0.2, 0.4, 0.7, 0.9, 1.0, 0.9, 0.4, -0.2]          # 晚高峰人群质量更高
+  odg_eta: 0.5
+  pid: {kp: 2.0, ki: 0.5, kd: 0.5}
+  seed_reference_day: 101                   # Valid 作为“前一日”的时段分配种子
+  seed_test_day: 202
+
+ab:                                         # 线上灰度 A/B 设计
+  alpha: 0.05
+  power: 0.80
+  mde_rel: [0.05, 0.10, 0.15]
+  policy_budget_frac: 0.30                  # 上线对比的触达比例（主口径）
+  scan_budget_fracs: [0.10, 0.20, 0.30, 0.50]   # 另外扫描不同预算下两种策略的离线差异
+  daily_eligible_users: 500000              # 假设：每日可进入实验的用户数
+  traffic_share_per_arm: 0.05               # 假设：每组分流比例（灰度阶段保守分流）
+  min_days: 14                              # 至少两个完整周，覆盖周内效应与新奇效应衰减
+  cuped_sims: 2000                          # A/A 假阳性率的蒙特卡洛标准误约 0.5pp
+  srm_p_threshold: 0.001
+  ramp_plan: [0.01, 0.05, 0.20, 0.50]
+  guardrails: ["退单率 / 无效点击率", "补贴核销率与单客补贴成本", "7 日 / 30 日留存", "投诉率与退订率"]

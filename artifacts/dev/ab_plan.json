@@ -1,0 +1,324 @@
+{
+  "_meta": {
+    "mode": "dev",
+    "data_sources": {
+      "criteo": "real",
+      "hillstrom": "real"
+    },
+    "seed": 42,
+    "target": "visit"
+  },
+  "champion": "dragonnet",
+  "policy_values_ipw": {
+    "treat_none": {
+      "rate": 0.039818643143174404,
+      "se": 0.0011580807710870975
+    },
+    "treat_all": {
+      "rate": 0.048071788037871085,
+      "se": 0.0005165008728945339
+    },
+    "response_topB": {
+      "rate": 0.04750128840046963,
+      "se": 0.0005200778227735235
+    },
+    "uplift_topB": {
+      "rate": 0.04680887041636897,
+      "se": 0.0007532535353775079
+    }
+  },
+  "uplift_vs_response_policy": {
+    "abs": -0.0006924179841006628,
+    "se": 0.0006570645285387986,
+    "ci_low": -0.001980264460036708,
+    "ci_high": 0.0005954284918353824,
+    "relative": -0.014576825332885434
+  },
+  "budget_scan": [
+    {
+      "budget_frac": 0.1,
+      "p_response_policy": 0.04561664550884468,
+      "p_uplift_policy": 0.04632543822581263,
+      "p_uplift_policy_ht_old": 0.04716862745098038,
+      "p_response_policy_ht_old": 0.046164705882352934,
+      "abs_diff": 0.00070879271696795,
+      "se": 0.0007413981391142222,
+      "ci_low": -0.0007443476356959254,
+      "ci_high": 0.0021619330696318255,
+      "relative": 0.015538028039140256,
+      "significant": false,
+      "n_per_group_for_expected": 1370392,
+      "n_per_group_for_expected_cuped": 913048,
+      "days_for_expected": 54.81568,
+      "days_for_expected_cuped": 36.52192
+    },
+    {
+      "budget_frac": 0.2,
+      "p_response_policy": 0.04768301120757984,
+      "p_uplift_policy": 0.046505162742457654,
+      "p_uplift_policy_ht_old": 0.047447058823529405,
+      "p_response_policy_ht_old": 0.04814901960784314,
+      "abs_diff": -0.001177848465122186,
+      "se": 0.000698329445142757,
+      "ci_low": -0.0025465741776019898,
+      "ci_high": 0.00019087724735761778,
+      "relative": -0.024701637654438894,
+      "significant": false,
+      "n_per_group_for_expected": null,
+      "n_per_group_for_expected_cuped": null,
+      "days_for_expected": null,
+      "days_for_expected_cuped": null
+    },
+    {
+      "budget_frac": 0.3,
+      "p_response_policy": 0.04750128840046963,
+      "p_uplift_policy": 0.04680887041636897,
+      "p_uplift_policy_ht_old": 0.047733333333333336,
+      "p_response_policy_ht_old": 0.047964705882352944,
+      "abs_diff": -0.0006924179841006628,
+      "se": 0.0006570645285387986,
+      "ci_low": -0.001980264460036708,
+      "ci_high": 0.0005954284918353824,
+      "relative": -0.014576825332885434,
+      "significant": false,
+      "n_per_group_for_expected": null,
+      "n_per_group_for_expected_cuped": null,
+      "days_for_expected": null,
+      "days_for_expected_cuped": null
+    },
+    {
+      "budget_frac": 0.5,
+      "p_response_policy": 0.047898651401959834,
+      "p_uplift_policy": 0.046811902821436005,
+      "p_uplift_policy_ht_old": 0.04759411764705883,
+      "p_response_policy_ht_old": 0.04840588235294118,
+      "abs_diff": -0.0010867485805238289,
+      "se": 0.0005951445240805381,
+      "ci_low": -0.0022532318477216833,
+      "ci_high": 7.973468667402572e-05,
+      "relative": -0.022688500588543985,
+      "significant": false,
+      "n_per_group_for_expected": null,
+      "n_per_group_for_expected_cuped": null,
+      "days_for_expected": null,
+      "days_for_expected_cuped": null
+    }
+  ],
+  "policy_value_estimator": "e(X) 加权自归一化 Hájek（交叉拟合 e_hat）；并列得分按比例分摊；SE 为线性化配对",
+  "estimator_check": {
+    "budget_frac": 0.3,
+    "policies": {
+      "response": {
+        "hajek_e": 0.04750128840046963,
+        "hajek_constant_p": 0.047809905064991616,
+        "ht_constant_p_old": 0.047964705882352944,
+        "increment_hajek_e": 0.007682645257295229,
+        "increment_decomposed_e": 0.007797664464185136,
+        "consistency_gap": -0.00011501920688990717,
+        "increment_frontier_05": 0.007797664464185137,
+        "level_from_frontier_05": 0.04761630760735954,
+        "gap_to_frontier_05_hajek_e": -0.00011501920688990891,
+        "gap_to_frontier_05_ht_old": 0.0003483982749934028,
+        "increment_unweighted_diff_in_means": 0.008956049933229787,
+        "gap_to_treat_all": 0.0005704996374014532,
+        "gap_to_treat_all_se": 0.0002858365037062608,
+        "share_selected_quantile_rule": 0.3,
+        "share_selected_proportional": 0.3
+      },
+      "dragonnet": {
+        "hajek_e": 0.04680887041636897,
+        "hajek_constant_p": 0.04733203448803848,
+        "ht_constant_p_old": 0.047733333333333336,
+        "increment_hajek_e": 0.006990227273194566,
+        "increment_decomposed_e": 0.006667570960651586,
+        "consistency_gap": 0.0003226563125429795,
+        "increment_frontier_05": 0.006667570960651586,
+        "level_from_frontier_05": 0.04648621410382599,
+        "gap_to_frontier_05_hajek_e": 0.0003226563125429821,
+        "gap_to_frontier_05_ht_old": 0.0012471192295073485,
+        "increment_unweighted_diff_in_means": 0.008386340791585446,
+        "gap_to_treat_all": 0.001262917621502116,
+        "gap_to_treat_all_se": 0.0006921365214819453,
+        "share_selected_quantile_rule": 0.3,
+        "share_selected_proportional": 0.3
+      }
+    },
+    "ate": {
+      "naive_diff_in_means": 0.01034705882352941,
+      "hajek_e": 0.008253144894696682,
+      "stratified_by_e_quantiles": {
+        "5": 0.009306645740076624,
+        "10": 0.0086212404991532,
+        "20": 0.008358123804483026,
+        "50": 0.008014775784075489
+      },
+      "note": "朴素 ITT 未校正“处理比例随 X 变化”；按 e(X) 分层越细越接近 e(X) 加权估计"
+    },
+    "treat_none": {
+      "hajek_e": 0.039818643143174404,
+      "unweighted_control_mean": 0.0382
+    },
+    "treat_all": {
+      "hajek_e": 0.048071788037871085,
+      "unweighted_treated_mean": 0.04854705882352941
+    },
+    "ate_valid": {
+      "naive_diff_in_means": 0.010341176470588236,
+      "hajek_e": 0.007979123537311825
+    },
+    "assertions": {
+      "consistency_tol": 0.0005790403855435488,
+      "consistency_tol_rule": "max(0.0002, 0.5 × SE[V(不触达)])",
+      "no_sig_negative_deciles_for_champion": true,
+      "passed": true
+    }
+  },
+  "mde_for_test_size": {
+    "n_per_group": 100000,
+    "mde_abs": 0.0026650399782394696,
+    "mde_relative": 0.05610458301196565
+  },
+  "sample_size": [
+    {
+      "scenario": "+5%",
+      "mde_relative": 0.05,
+      "p_baseline": 0.04750128840046963,
+      "p_treatment": 0.04987635282049312,
+      "n_per_group": 128895,
+      "n_per_group_cuped": 85879,
+      "sample_saving": 0.3337290042282478,
+      "days": 5.1558,
+      "days_cuped": 3.43516,
+      "recommended_days": 14,
+      "recommended_days_cuped": 14
+    },
+    {
+      "scenario": "+10%",
+      "mde_relative": 0.1,
+      "p_baseline": 0.04750128840046963,
+      "p_treatment": 0.0522514172405166,
+      "n_per_group": 32968,
+      "n_per_group_cuped": 21966,
+      "sample_saving": 0.3337175442853676,
+      "days": 1.31872,
+      "days_cuped": 0.87864,
+      "recommended_days": 14,
+      "recommended_days_cuped": 14
+    },
+    {
+      "scenario": "+15%",
+      "mde_relative": 0.15,
+      "p_baseline": 0.04750128840046963,
+      "p_treatment": 0.05462648166054007,
+      "n_per_group": 14982,
+      "n_per_group_cuped": 9983,
+      "sample_saving": 0.33366706714724337,
+      "days": 0.59928,
+      "days_cuped": 0.39932,
+      "recommended_days": 14,
+      "recommended_days_cuped": 14
+    }
+  ],
+  "cuped": {
+    "covariates": {
+      "cupac_response_score": {
+        "theta": 0.9992589381456219,
+        "rho": 0.5776956500738458,
+        "var_raw": 0.044786693908469545,
+        "var_cuped": 0.029839929148204367,
+        "variance_reduction": 0.3337322641142444,
+        "sample_size_saving": 0.3337322641142444,
+        "theoretical_reduction_rho2": 0.33373226411424334
+      },
+      "single_feature_f9": {
+        "theta": 0.014997715215052153,
+        "rho": 0.4968632726752283,
+        "var_raw": 0.044786693908469545,
+        "var_cuped": 0.033730063419028095,
+        "variance_reduction": 0.24687311173353987,
+        "sample_size_saving": 0.24687311173353987,
+        "theoretical_reduction_rho2": 0.24687311173353826
+      }
+    },
+    "chosen": "cupac_response_score",
+    "valid_feature_corr": {
+      "f0": 0.13585730838882415,
+      "f1": 0.11416545773073261,
+      "f2": 0.027425116793055017,
+      "f3": 0.21254360771671307,
+      "f4": 0.27077521934601395,
+      "f5": 0.14917069155018942,
+      "f6": 0.14204002206690888,
+      "f7": 0.09974396947848231,
+      "f8": 0.4547338688636725,
+      "f9": 0.4889847783487525,
+      "f10": 0.2105719423676387,
+      "f11": 0.215945191907586
+    },
+    "simulation": {
+      "n_sims": 2000,
+      "n_per_group": 32968,
+      "effect_abs": 0.0046995000000000006,
+      "aa_false_positive_raw_ci": [
+        0.03765702335931109,
+        0.05608365557206656
+      ],
+      "aa_false_positive_cuped_ci": [
+        0.03901402059617837,
+        0.05772090719335553
+      ],
+      "estimator_var_raw": 2.786226041603214e-06,
+      "estimator_var_cuped": 1.9729215013369384e-06,
+      "empirical_variance_reduction": 0.29190185150889425,
+      "mean_estimate_raw": 0.0047443733317156025,
+      "mean_estimate_cuped": 0.004697652181305159,
+      "power_raw": 0.809,
+      "power_cuped": 0.917,
+      "aa_false_positive_raw": 0.046,
+      "aa_false_positive_cuped": 0.0475
+    },
+    "note": "协变量只依赖处理前特征 f0–f11，不受处理影响，满足 CUPED 前提"
+  },
+  "gate": {
+    "min_days": 14,
+    "randomization_unit": "user_id（登录用户；未登录用 device_id 并在报告中单列）",
+    "bucketing": "hash(user_id, experiment_salt) mod 1000 → 分桶；营销层与推荐/排序层正交分层，同层互斥",
+    "arms": {
+      "A_control_policy": "响应模型前 B% 触达（现网基线）",
+      "B_treatment_policy": "DragonNet 前 B% 触达",
+      "holdout": "全局 5% 长期不触达对照（衡量两种策略的绝对增量与长期效应）"
+    },
+    "budget_frac": 0.3,
+    "srm_check": {
+      "test": "卡方拟合优度（每日 + 累计）",
+      "alarm_p_value": 0.001,
+      "action": "p < 0.001 时立即暂停放量并排查分流 / 日志"
+    },
+    "ramp_plan": [
+      0.01,
+      0.05,
+      0.2,
+      0.5
+    ],
+    "ramp_rule": "每档至少 1 个完整周（覆盖周内效应），护栏指标无显著恶化才放量",
+    "guardrails": [
+      "退单率 / 无效点击率",
+      "补贴核销率与单客补贴成本",
+      "7 日 / 30 日留存",
+      "投诉率与退订率"
+    ],
+    "contamination_control": [
+      "同一用户在实验期内锁定分组（sticky assignment）",
+      "排除同期其他营销实验的用户或做正交分层",
+      "按用户而非曝光随机化，避免同人跨组"
+    ],
+    "decision_rule": "主指标（人均访问 / 转化）双侧 α=0.05 显著为正且护栏无显著恶化 → 全量；否则回滚",
+    "peeking": "固定样本量，不中途看 p 值停止；如需中期分析用 O'Brien-Fleming α 消耗"
+  },
+  "assumptions": {
+    "alpha": 0.05,
+    "power": 0.8,
+    "daily_eligible_users": 500000,
+    "traffic_share_per_arm": 0.05
+  }
+}

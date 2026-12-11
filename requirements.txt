@@ -1,0 +1,14 @@
+# conda 环境 uplift（Python 3.12）实际安装版本；推荐用 environment.yml 创建
+numpy==2.3.5
+pandas==3.1.2
+pyarrow==26.0.1
+scipy==1.18.1
+scikit-learn==1.9.1
+lightgbm==4.7.0
+econml==0.17.1
+torch==2.15.0  # 请从 conda-forge 安装（pytorch），pip 版自带的 libomp 会与 LightGBM 冲突
+matplotlib==3.11.2
+PyYAML==6.0.3
+pytest==9.2.0
+joblib==1.6.0
+psutil==7.2.2

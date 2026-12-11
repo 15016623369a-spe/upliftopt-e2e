@@ -1,0 +1,1989 @@
+{
+  "_meta": {
+    "mode": "full",
+    "data_sources": {
+      "criteo": "real",
+      "hillstrom": "real"
+    },
+    "seed": 42,
+    "target": "visit"
+  },
+  "champion": "x_learner",
+  "criteo": {
+    "estimator": "触达人群内 e(X) 加权、各臂自归一化的组间差 × 触达人数；并列得分按比例分摊；V×C 的 Valid 校准与 ATE 同样加权",
+    "assumptions": {
+      "value_per_visit": 3.0,
+      "cost_per_user": 0.02
+    },
+    "frontier": {
+      "random": [
+        {
+          "budget_frac": 0.1,
+          "n_targeted": 279591.9,
+          "uplift_rate": 0.006599082900051498,
+          "incremental": 1845.0501262829084,
+          "incremental_ci_low": 1241.2460931064916,
+          "incremental_ci_high": 2448.8541594593253,
+          "cost": 5591.838000000001,
+          "net_value": -56.68762115127538,
+          "roi": -0.010137564992275415,
+          "icac": 3.0307241631778754
+        },
+        {
+          "budget_frac": 0.2,
+          "n_targeted": 559183.8,
+          "uplift_rate": 0.007695335823496338,
+          "incremental": 4303.107128058812,
+          "incremental_ci_low": 3457.3153485033404,
+          "incremental_ci_high": 5148.898907614283,
+          "cost": 11183.676000000001,
+          "net_value": 1725.645384176436,
+          "roi": 0.1543003735244508,
+          "icac": 2.5989768944109706
+        },
+        {
+          "budget_frac": 0.3,
+          "n_targeted": 838775.7,
+          "uplift_rate": 0.007304378176996022,
+          "incremental": 6126.734918474562,
+          "incremental_ci_low": 5089.875232150541,
+          "incremental_ci_high": 7163.594604798583,
+          "cost": 16775.514,
+          "net_value": 1604.690755423686,
+          "roi": 0.09565672654940326,
+          "icac": 2.738083860853046
+        },
+        {
+          "budget_frac": 0.4,
+          "n_targeted": 1118367.6,
+          "uplift_rate": 0.007448909252284197,
+          "incremental": 8330.618763094873,
+          "incremental_ci_low": 7135.836949681392,
+          "incremental_ci_high": 9525.400576508355,
+          "cost": 22367.352000000003,
+          "net_value": 2624.5042892846177,
+          "roi": 0.11733638784262962,
+          "icac": 2.684956860478201
+        },
+        {
+          "budget_frac": 0.5,
+          "n_targeted": 1397959.5,
+          "uplift_rate": 0.007773274316723373,
+          "incremental": 10866.72267716945,
+          "incremental_ci_low": 9536.047300491424,
+          "incremental_ci_high": 12197.398053847473,
+          "cost": 27959.190000000002,
+          "net_value": 4640.978031508348,
+          "roi": 0.16599114750850608,
+          "icac": 2.5729183333942207
+        },
+        {
+          "budget_frac": 0.7,
+          "n_targeted": 1957143.2999999998,
+          "uplift_rate": 0.007798910619009884,
+          "incremental": 15263.585665294046,
+          "incremental_ci_low": 13689.561414642865,
+          "incremental_ci_high": 16837.609915945224,
+          "cost": 39142.865999999995,
+          "net_value": 6647.890995882146,
+          "roi": 0.16983659285148275,
+          "icac": 2.5644607275341635
+        },
+        {
+          "budget_frac": 1.0,
+          "n_targeted": 2795919.0,
+          "uplift_rate": 0.0077004396163432645,
+          "incremental": 21529.805431686844,
+          "incremental_ci_low": 19646.98522291878,
+          "incremental_ci_high": 23412.625640454906,
+          "cost": 55918.380000000005,
+          "net_value": 8671.036295060527,
+          "roi": 0.15506594245148958,
+          "icac": 2.597254312280092
+        }
+      ],
+      "response": [
+        {
+          "budget_frac": 0.1,
+          "n_targeted": 279591.9,
+          "uplift_rate": 0.05092391144273678,
+          "incremental": 14237.91315570652,
+          "incremental_ci_low": 12812.885618292796,
+          "incremental_ci_high": 15662.940693120243,
+          "cost": 5591.838000000001,
+          "net_value": 37121.901467119555,
+          "roi": 6.638586716410517,
+          "icac": 0.39274280850342214
+        },
+        {
+          "budget_frac": 0.2,
+          "n_targeted": 559183.8,
+          "uplift_rate": 0.03438312589505069,
+          "incremental": 19226.486993872844,
+          "incremental_ci_low": 17555.847795549544,
+          "incremental_ci_high": 20897.126192196145,
+          "cost": 11183.676000000001,
+          "net_value": 46495.78498161853,
+          "roi": 4.157468884257603,
+          "icac": 0.5816806785120989
+        },
+        {
+          "budget_frac": 0.3,
+          "n_targeted": 838775.7,
+          "uplift_rate": 0.024883839243665662,
+          "incremental": 20871.959680293134,
+          "incremental_ci_low": 19114.68368194793,
+          "incremental_ci_high": 22629.23567863834,
+          "cost": 16775.514,
+          "net_value": 45840.365040879406,
+          "roi": 2.7325758865498493,
+          "icac": 0.8037344962791916
+        },
+        {
+          "budget_frac": 0.4,
+          "n_targeted": 1118367.6,
+          "uplift_rate": 0.018817717453543284,
+          "incremental": 21045.125505997315,
+          "incremental_ci_low": 19240.624954595263,
+          "incremental_ci_high": 22849.626057399368,
+          "cost": 22367.352000000003,
+          "net_value": 40768.024517991944,
+          "roi": 1.8226576180314924,
+          "icac": 1.0628281591205473
+        },
+        {
+          "budget_frac": 0.5,
+          "n_targeted": 1397959.5,
+          "uplift_rate": 0.01518494729370394,
+          "incremental": 21227.941326232714,
+          "incremental_ci_low": 19395.805066832527,
+          "incremental_ci_high": 23060.077585632902,
+          "cost": 27959.190000000002,
+          "net_value": 35724.63397869814,
+          "roi": 1.277742094055591,
+          "icac": 1.3170938043553502
+        },
+        {
+          "budget_frac": 0.7,
+          "n_targeted": 1957143.3,
+          "uplift_rate": 0.011073766409512888,
+          "incremental": 21672.947734143207,
+          "incremental_ci_low": 19813.618199842374,
+          "incremental_ci_high": 23532.277268444035,
+          "cost": 39142.866,
+          "net_value": 25875.977202429618,
+          "roi": 0.6610649614269333,
+          "icac": 1.806070243889112
+        },
+        {
+          "budget_frac": 1.0,
+          "n_targeted": 2795919.0,
+          "uplift_rate": 0.0077004396163432645,
+          "incremental": 21529.805431686844,
+          "incremental_ci_low": 19646.98522291878,
+          "incremental_ci_high": 23412.625640454906,
+          "cost": 55918.380000000005,
+          "net_value": 8671.036295060527,
+          "roi": 0.15506594245148958,
+          "icac": 2.597254312280092
+        }
+      ],
+      "x_learner": [
+        {
+          "budget_frac": 0.1,
+          "n_targeted": 279591.9,
+          "uplift_rate": 0.06159099722276157,
+          "incremental": 17220.343936406633,
+          "incremental_ci_low": 15921.387102530993,
+          "incremental_ci_high": 18519.30077028227,
+          "cost": 5591.838000000001,
+          "net_value": 46069.1938092199,
+          "roi": 8.238649583414235,
+          "icac": 0.32472278257915266
+        },
+        {
+          "budget_frac": 0.2,
+          "n_targeted": 559183.8,
+          "uplift_rate": 0.036004657300097526,
+          "incremental": 20133.221086766276,
+          "incremental_ci_low": 18589.97262524538,
+          "incremental_ci_high": 21676.469548287172,
+          "cost": 11183.676000000001,
+          "net_value": 49215.987260298825,
+          "roi": 4.400698595014628,
+          "icac": 0.5554836929372975
+        },
+        {
+          "budget_frac": 0.3,
+          "n_targeted": 838775.7,
+          "uplift_rate": 0.02494101765908069,
+          "incremental": 20919.919545707766,
+          "incremental_ci_low": 19283.74994062794,
+          "incremental_ci_high": 22556.089150787593,
+          "cost": 16775.514,
+          "net_value": 45984.244637123295,
+          "roi": 2.741152648862103,
+          "icac": 0.8018918984534005
+        },
+        {
+          "budget_frac": 0.4,
+          "n_targeted": 1118367.6,
+          "uplift_rate": 0.019147011924244714,
+          "incremental": 21413.397772888944,
+          "incremental_ci_low": 19726.694549826174,
+          "incremental_ci_high": 23100.100995951714,
+          "cost": 22367.352000000003,
+          "net_value": 41872.84131866683,
+          "roi": 1.8720517886367072,
+          "icac": 1.044549409543909
+        },
+        {
+          "budget_frac": 0.5,
+          "n_targeted": 1397959.5,
+          "uplift_rate": 0.015303122098735217,
+          "incremental": 21393.144917586833,
+          "incremental_ci_low": 19679.540913600704,
+          "incremental_ci_high": 23106.74892157297,
+          "cost": 27959.190000000002,
+          "net_value": 36220.244752760496,
+          "roi": 1.2954683148102821,
+          "icac": 1.3069228534517787
+        },
+        {
+          "budget_frac": 0.7,
+          "n_targeted": 1957143.2999999998,
+          "uplift_rate": 0.010986680433673408,
+          "incremental": 21502.508000005004,
+          "incremental_ci_low": 19759.28109281781,
+          "incremental_ci_high": 23245.734907192193,
+          "cost": 39142.865999999995,
+          "net_value": 25364.658000015013,
+          "roi": 0.6480020650510112,
+          "icac": 1.8203860684526143
+        },
+        {
+          "budget_frac": 1.0,
+          "n_targeted": 2795919.0,
+          "uplift_rate": 0.0077004396163432645,
+          "incremental": 21529.805431686844,
+          "incremental_ci_low": 19646.98522291878,
+          "incremental_ci_high": 23412.625640454906,
+          "cost": 55918.380000000005,
+          "net_value": 8671.036295060527,
+          "roi": 0.15506594245148958,
+          "icac": 2.597254312280092
+        }
+      ]
+    },
+    "best_budget_by_net_value": {
+      "random": {
+        "budget_frac": 1.0,
+        "net_value": 8671.036295060527,
+        "roi": 0.15506594245148958,
+        "incremental": 21529.805431686844
+      },
+      "response": {
+        "budget_frac": 0.2,
+        "net_value": 46495.78498161853,
+        "roi": 4.157468884257603,
+        "incremental": 19226.486993872844
+      },
+      "x_learner": {
+        "budget_frac": 0.2,
+        "net_value": 49215.987260298825,
+        "roi": 4.400698595014628,
+        "incremental": 20133.221086766276
+      }
+    },
+    "calibration": {
+      "fit_on": "valid",
+      "bin_cuts": [
+        0.00064513653283611,
+        0.000645625646744458,
+        0.0006543402884201775,
+        0.0006564377466115295,
+        0.0010297326925359006,
+        0.0011756819306909356,
+        0.0017385645603981443,
+        0.0037523408549091125,
+        0.015397023919685542
+      ],
+      "calibrated_uplift": [
+        2.9151993683904477e-05,
+        2.9151993683904477e-05,
+        0.00017968154222850743,
+        0.0002629970366730085,
+        0.0002629970366730085,
+        0.000614261876748845,
+        0.0008895303394010987,
+        0.0016579574923672423,
+        0.010011171971226682,
+        0.05921068193865631
+      ]
+    },
+    "sensitivity": [
+      {
+        "value": 1.0,
+        "cost": 0.005,
+        "share_targeted": 0.1998426993056666,
+        "net_value": 17342.218425594434,
+        "net_per_1k": 6.202689858180596,
+        "best_blanket_per_1k": 2.700439616343264,
+        "gain_vs_best_blanket_per_1k": 3.502250241837332,
+        "blanket_choice": "treat_all"
+      },
+      {
+        "value": 1.0,
+        "cost": 0.01,
+        "share_targeted": 0.1998426993056666,
+        "net_value": 14548.498425594435,
+        "net_per_1k": 5.203476361652263,
+        "best_blanket_per_1k": 0.0,
+        "gain_vs_best_blanket_per_1k": 5.203476361652263,
+        "blanket_choice": "treat_none"
+      },
+      {
+        "value": 1.0,
+        "cost": 0.02,
+        "share_targeted": 0.10011019632543003,
+        "net_value": 11602.491749140838,
+        "net_per_1k": 4.14979538003098,
+        "best_blanket_per_1k": 0.0,
+        "gain_vs_best_blanket_per_1k": 4.14979538003098,
+        "blanket_choice": "treat_none"
+      },
+      {
+        "value": 1.0,
+        "cost": 0.03,
+        "share_targeted": 0.10011019632543003,
+        "net_value": 8803.491749140838,
+        "net_per_1k": 3.1486934167766796,
+        "best_blanket_per_1k": 0.0,
+        "gain_vs_best_blanket_per_1k": 3.1486934167766796,
+        "blanket_choice": "treat_none"
+      },
+      {
+        "value": 1.0,
+        "cost": 0.05,
+        "share_targeted": 0.10011019632543003,
+        "net_value": 3205.491749140838,
+        "net_per_1k": 1.1464894902680793,
+        "best_blanket_per_1k": 0.0,
+        "gain_vs_best_blanket_per_1k": 1.1464894902680793,
+        "blanket_choice": "treat_none"
+      },
+      {
+        "value": 1.0,
+        "cost": 0.08,
+        "share_targeted": 0.0,
+        "net_value": 0.0,
+        "net_per_1k": 0.0,
+        "best_blanket_per_1k": 0.0,
+        "gain_vs_best_blanket_per_1k": 0.0,
+        "blanket_choice": "treat_none"
+      },
+      {
+        "value": 2.0,
+        "cost": 0.005,
+        "share_targeted": 0.1998426993056666,
+        "net_value": 37478.15685118887,
+        "net_per_1k": 13.404593212889525,
+        "best_blanket_per_1k": 10.400879232686528,
+        "gain_vs_best_blanket_per_1k": 3.003713980202997,
+        "blanket_choice": "treat_all"
+      },
+      {
+        "value": 2.0,
+        "cost": 0.01,
+        "share_targeted": 0.1998426993056666,
+        "net_value": 34684.43685118887,
+        "net_per_1k": 12.405379716361193,
+        "best_blanket_per_1k": 5.400879232686528,
+        "gain_vs_best_blanket_per_1k": 7.004500483674664,
+        "blanket_choice": "treat_all"
+      },
+      {
+        "value": 2.0,
+        "cost": 0.02,
+        "share_targeted": 0.1998426993056666,
+        "net_value": 29096.99685118887,
+        "net_per_1k": 10.406952723304526,
+        "best_blanket_per_1k": 0.0,
+        "gain_vs_best_blanket_per_1k": 10.406952723304526,
+        "blanket_choice": "treat_none"
+      },
+      {
+        "value": 2.0,
+        "cost": 0.03,
+        "share_targeted": 0.10011019632543003,
+        "net_value": 26003.983498281676,
+        "net_per_1k": 9.30069272331626,
+        "best_blanket_per_1k": 0.0,
+        "gain_vs_best_blanket_per_1k": 9.30069272331626,
+        "blanket_choice": "treat_none"
+      },
+      {
+        "value": 2.0,
+        "cost": 0.05,
+        "share_targeted": 0.10011019632543003,
+        "net_value": 20405.983498281676,
+        "net_per_1k": 7.29848879680766,
+        "best_blanket_per_1k": 0.0,
+        "gain_vs_best_blanket_per_1k": 7.29848879680766,
+        "blanket_choice": "treat_none"
+      },
+      {
+        "value": 2.0,
+        "cost": 0.08,
+        "share_targeted": 0.10011019632543003,
+        "net_value": 12008.983498281676,
+        "net_per_1k": 4.29518290704476,
+        "best_blanket_per_1k": 0.0,
+        "gain_vs_best_blanket_per_1k": 4.29518290704476,
+        "blanket_choice": "treat_none"
+      },
+      {
+        "value": 3.0,
+        "cost": 0.005,
+        "share_targeted": 0.1998426993056666,
+        "net_value": 57614.09527678331,
+        "net_per_1k": 20.606496567598455,
+        "best_blanket_per_1k": 18.10131884902979,
+        "gain_vs_best_blanket_per_1k": 2.505177718568663,
+        "blanket_choice": "treat_all"
+      },
+      {
+        "value": 3.0,
+        "cost": 0.01,
+        "share_targeted": 0.1998426993056666,
+        "net_value": 54820.37527678331,
+        "net_per_1k": 19.60728307107012,
+        "best_blanket_per_1k": 13.101318849029793,
+        "gain_vs_best_blanket_per_1k": 6.50596422204033,
+        "blanket_choice": "treat_all"
+      },
+      {
+        "value": 3.0,
+        "cost": 0.02,
+        "share_targeted": 0.1998426993056666,
+        "net_value": 49232.935276783304,
+        "net_per_1k": 17.608856078013456,
+        "best_blanket_per_1k": 3.101318849029792,
+        "gain_vs_best_blanket_per_1k": 14.507537228983665,
+        "blanket_choice": "treat_all"
+      },
+      {
+        "value": 3.0,
+        "cost": 0.03,
+        "share_targeted": 0.1998426993056666,
+        "net_value": 43645.49527678331,
+        "net_per_1k": 15.610429084956792,
+        "best_blanket_per_1k": 0.0,
+        "gain_vs_best_blanket_per_1k": 15.610429084956792,
+        "blanket_choice": "treat_none"
+      },
+      {
+        "value": 3.0,
+        "cost": 0.05,
+        "share_targeted": 0.10011019632543003,
+        "net_value": 37606.47524742251,
+        "net_per_1k": 13.450488103347238,
+        "best_blanket_per_1k": 0.0,
+        "gain_vs_best_blanket_per_1k": 13.450488103347238,
+        "blanket_choice": "treat_none"
+      },
+      {
+        "value": 3.0,
+        "cost": 0.08,
+        "share_targeted": 0.10011019632543003,
+        "net_value": 29209.47524742251,
+        "net_per_1k": 10.44718221358434,
+        "best_blanket_per_1k": 0.0,
+        "gain_vs_best_blanket_per_1k": 10.44718221358434,
+        "blanket_choice": "treat_none"
+      },
+      {
+        "value": 4.0,
+        "cost": 0.005,
+        "share_targeted": 0.29963064022956315,
+        "net_value": 79560.17203701436,
+        "net_per_1k": 28.455821515936034,
+        "best_blanket_per_1k": 25.80175846537306,
+        "gain_vs_best_blanket_per_1k": 2.654063050562976,
+        "blanket_choice": "treat_all"
+      },
+      {
+        "value": 4.0,
+        "cost": 0.01,
+        "share_targeted": 0.1998426993056666,
+        "net_value": 74956.31370237774,
+        "net_per_1k": 26.80918642577905,
+        "best_blanket_per_1k": 20.801758465373055,
+        "gain_vs_best_blanket_per_1k": 6.007427960405994,
+        "blanket_choice": "treat_all"
+      },
+      {
+        "value": 4.0,
+        "cost": 0.02,
+        "share_targeted": 0.1998426993056666,
+        "net_value": 69368.87370237774,
+        "net_per_1k": 24.810759432722385,
+        "best_blanket_per_1k": 10.801758465373055,
+        "gain_vs_best_blanket_per_1k": 14.009000967349328,
+        "blanket_choice": "treat_all"
+      },
+      {
+        "value": 4.0,
+        "cost": 0.03,
+        "share_targeted": 0.1998426993056666,
+        "net_value": 63781.43370237774,
+        "net_per_1k": 22.81233243966572,
+        "best_blanket_per_1k": 0.8017584653730608,
+        "gain_vs_best_blanket_per_1k": 22.010573974292658,
+        "blanket_choice": "treat_all"
+      },
+      {
+        "value": 4.0,
+        "cost": 0.05,
+        "share_targeted": 0.10011019632543003,
+        "net_value": 54806.96699656335,
+        "net_per_1k": 19.60248740988682,
+        "best_blanket_per_1k": 0.0,
+        "gain_vs_best_blanket_per_1k": 19.60248740988682,
+        "blanket_choice": "treat_none"
+      },
+      {
+        "value": 4.0,
+        "cost": 0.08,
+        "share_targeted": 0.10011019632543003,
+        "net_value": 46409.96699656335,
+        "net_per_1k": 16.59918152012392,
+        "best_blanket_per_1k": 0.0,
+        "gain_vs_best_blanket_per_1k": 16.59918152012392,
+        "blanket_choice": "treat_none"
+      },
+      {
+        "value": 6.0,
+        "cost": 0.005,
+        "share_targeted": 0.39949512128212583,
+        "net_value": 122909.25212056049,
+        "net_per_1k": 43.96023351197245,
+        "best_blanket_per_1k": 41.20263769805959,
+        "gain_vs_best_blanket_per_1k": 2.7575958139128582,
+        "blanket_choice": "treat_all"
+      },
+      {
+        "value": 6.0,
+        "cost": 0.01,
+        "share_targeted": 0.1998426993056666,
+        "net_value": 115228.19055356662,
+        "net_per_1k": 41.21299313519691,
+        "best_blanket_per_1k": 36.20263769805958,
+        "gain_vs_best_blanket_per_1k": 5.010355437137326,
+        "blanket_choice": "treat_all"
+      },
+      {
+        "value": 6.0,
+        "cost": 0.02,
+        "share_targeted": 0.1998426993056666,
+        "net_value": 109640.75055356661,
+        "net_per_1k": 39.21456614214024,
+        "best_blanket_per_1k": 26.202637698059586,
+        "gain_vs_best_blanket_per_1k": 13.01192844408066,
+        "blanket_choice": "treat_all"
+      },
+      {
+        "value": 6.0,
+        "cost": 0.03,
+        "share_targeted": 0.1998426993056666,
+        "net_value": 104053.31055356661,
+        "net_per_1k": 37.21613914908358,
+        "best_blanket_per_1k": 16.20263769805959,
+        "gain_vs_best_blanket_per_1k": 21.013501451023988,
+        "blanket_choice": "treat_all"
+      },
+      {
+        "value": 6.0,
+        "cost": 0.05,
+        "share_targeted": 0.1998426993056666,
+        "net_value": 92878.43055356662,
+        "net_per_1k": 33.21928516297025,
+        "best_blanket_per_1k": 0.0,
+        "gain_vs_best_blanket_per_1k": 33.21928516297025,
+        "blanket_choice": "treat_none"
+      },
+      {
+        "value": 6.0,
+        "cost": 0.08,
+        "share_targeted": 0.10011019632543003,
+        "net_value": 80810.95049484502,
+        "net_per_1k": 28.903180133203076,
+        "best_blanket_per_1k": 0.0,
+        "gain_vs_best_blanket_per_1k": 28.903180133203076,
+        "blanket_choice": "treat_none"
+      },
+      {
+        "value": 8.0,
+        "cost": 0.005,
+        "share_targeted": 0.39949512128212583,
+        "net_value": 165740.59616074731,
+        "net_per_1k": 59.279469884766804,
+        "best_blanket_per_1k": 56.60351693074612,
+        "gain_vs_best_blanket_per_1k": 2.675952954020687,
+        "blanket_choice": "treat_all"
+      },
+      {
+        "value": 8.0,
+        "cost": 0.01,
+        "share_targeted": 0.29963064022956315,
+        "net_value": 159120.34407402872,
+        "net_per_1k": 56.91164303187207,
+        "best_blanket_per_1k": 51.60351693074612,
+        "gain_vs_best_blanket_per_1k": 5.308126101125952,
+        "blanket_choice": "treat_all"
+      },
+      {
+        "value": 8.0,
+        "cost": 0.02,
+        "share_targeted": 0.1998426993056666,
+        "net_value": 149912.62740475548,
+        "net_per_1k": 53.6183728515581,
+        "best_blanket_per_1k": 41.60351693074611,
+        "gain_vs_best_blanket_per_1k": 12.014855920811987,
+        "blanket_choice": "treat_all"
+      },
+      {
+        "value": 8.0,
+        "cost": 0.03,
+        "share_targeted": 0.1998426993056666,
+        "net_value": 144325.18740475547,
+        "net_per_1k": 51.61994585850144,
+        "best_blanket_per_1k": 31.603516930746117,
+        "gain_vs_best_blanket_per_1k": 20.016428927755317,
+        "blanket_choice": "treat_all"
+      },
+      {
+        "value": 8.0,
+        "cost": 0.05,
+        "share_targeted": 0.1998426993056666,
+        "net_value": 133150.30740475547,
+        "net_per_1k": 47.6230918723881,
+        "best_blanket_per_1k": 11.603516930746112,
+        "gain_vs_best_blanket_per_1k": 36.01957494164199,
+        "blanket_choice": "treat_all"
+      },
+      {
+        "value": 8.0,
+        "cost": 0.08,
+        "share_targeted": 0.1998426993056666,
+        "net_value": 116387.98740475548,
+        "net_per_1k": 41.627810893218104,
+        "best_blanket_per_1k": 0.0,
+        "gain_vs_best_blanket_per_1k": 41.627810893218104,
+        "blanket_choice": "treat_none"
+      }
+    ],
+    "sensitivity_gain_nonnegative_share": 1.0,
+    "frontier_unweighted": {
+      "random": [
+        {
+          "budget_frac": 0.1,
+          "incremental": 2589.9324619844506,
+          "roi": 0.3894889991364827,
+          "icac": 2.1590671116247715,
+          "net_value": 2177.9593859533516
+        },
+        {
+          "budget_frac": 0.2,
+          "incremental": 5773.920643389463,
+          "roi": 0.5488433257694864,
+          "icac": 1.9369292878668403,
+          "net_value": 6138.085930168387
+        },
+        {
+          "budget_frac": 0.3,
+          "incremental": 8350.932010161183,
+          "roi": 0.49341451060656333,
+          "icac": 2.0088193724470536,
+          "net_value": 8277.282030483551
+        },
+        {
+          "budget_frac": 0.4,
+          "incremental": 11334.85593016045,
+          "roi": 0.5202768656066818,
+          "icac": 1.9733247725261016,
+          "net_value": 11637.215790481347
+        },
+        {
+          "budget_frac": 0.5,
+          "incremental": 14553.083527806893,
+          "roi": 0.5615348865049624,
+          "icac": 1.9211866644328517,
+          "net_value": 15700.06058342068
+        },
+        {
+          "budget_frac": 0.7,
+          "incremental": 20429.96158460855,
+          "roi": 0.5657996211576756,
+          "icac": 1.9159539697563261,
+          "net_value": 22147.018753825658
+        },
+        {
+          "budget_frac": 1.0,
+          "incremental": 28916.909512490474,
+          "roi": 0.5513812906860216,
+          "icac": 1.9337605900051809,
+          "net_value": 30832.348537471422
+        }
+      ],
+      "response": [
+        {
+          "budget_frac": 0.1,
+          "incremental": 14130.01292057316,
+          "roi": 6.580698647156708,
+          "icac": 0.39574188866156945,
+          "net_value": 36798.200761719476
+        },
+        {
+          "budget_frac": 0.2,
+          "incremental": 21510.423933867187,
+          "roi": 4.770130662011449,
+          "icac": 0.5199189023137666,
+          "net_value": 53347.59580160156
+        },
+        {
+          "budget_frac": 0.3,
+          "incremental": 25009.8042448056,
+          "roi": 3.4725552215220836,
+          "icac": 0.6707575091669973,
+          "net_value": 58253.89873441681
+        },
+        {
+          "budget_frac": 0.4,
+          "incremental": 26488.532779087353,
+          "roi": 2.5527494867189486,
+          "icac": 0.8444164192310034,
+          "net_value": 57098.246337262055
+        },
+        {
+          "budget_frac": 0.5,
+          "incremental": 27596.433793110715,
+          "roi": 1.9610765325938317,
+          "icac": 1.0131450393050367,
+          "net_value": 54830.11137933214
+        },
+        {
+          "budget_frac": 0.7,
+          "incremental": 28602.363364033125,
+          "roi": 1.1921514406252058,
+          "icac": 1.3685185906428043,
+          "net_value": 46664.22409209938
+        },
+        {
+          "budget_frac": 1.0,
+          "incremental": 28916.909512490474,
+          "roi": 0.5513812906860216,
+          "icac": 1.9337605900051809,
+          "net_value": 30832.348537471422
+        }
+      ],
+      "x_learner": [
+        {
+          "budget_frac": 0.1,
+          "incremental": 17902.0995313677,
+          "roi": 8.604408889188688,
+          "icac": 0.31235654735368296,
+          "net_value": 48114.460594103104
+        },
+        {
+          "budget_frac": 0.2,
+          "incremental": 23146.955115865054,
+          "roi": 5.209127065876654,
+          "icac": 0.48315970476542924,
+          "net_value": 58257.18934759516
+        },
+        {
+          "budget_frac": 0.3,
+          "incremental": 25713.709114921687,
+          "roi": 3.5984359909785817,
+          "icac": 0.6523957288707585,
+          "net_value": 60365.613344765065
+        },
+        {
+          "budget_frac": 0.4,
+          "incremental": 27340.00560549221,
+          "roi": 2.6669524768276824,
+          "icac": 0.8181180473315897,
+          "net_value": 59652.66481647662
+        },
+        {
+          "budget_frac": 0.5,
+          "incremental": 28198.892181094725,
+          "roi": 2.025719863246545,
+          "icac": 0.9914995887230128,
+          "net_value": 56637.486543284176
+        },
+        {
+          "budget_frac": 0.7,
+          "incremental": 28802.370069952027,
+          "roi": 1.207480418267178,
+          "icac": 1.3590154527191376,
+          "net_value": 47264.244209856086
+        },
+        {
+          "budget_frac": 1.0,
+          "incremental": 28916.909512490474,
+          "roi": 0.5513812906860216,
+          "icac": 1.9337605900051809,
+          "net_value": 30832.348537471422
+        }
+      ]
+    }
+  },
+  "hillstrom_lp": {
+    "margin": 0.3,
+    "arm_costs": {
+      "Mens E-Mail": 0.12,
+      "Womens E-Mail": 0.06
+    },
+    "n_test_customers": 12800,
+    "arm_probs": [
+      0.3333333333,
+      0.3333333333,
+      0.3333333334
+    ],
+    "outcome": "spend",
+    "arm_observed_net_uplift_per_customer": {
+      "Mens E-Mail": 0.05709722653411137,
+      "Womens E-Mail": 0.006646426484046369
+    },
+    "random_policy_arm": "Mens E-Mail",
+    "blanket_policies": {
+      "all_Mens E-Mail": {
+        "ipw_incremental_profit_per_customer": 0.05696859375569693,
+        "se": 0.09530465334074933,
+        "ipw_incremental_profit_total": 729.1980000729206,
+        "spend": 1536.0000000000005,
+        "emailed_share": 1.0,
+        "arm_mix": {
+          "1": 1.0,
+          "2": 0.0
+        }
+      },
+      "all_Womens E-Mail": {
+        "ipw_incremental_profit_per_customer": 0.0074545311809983165,
+        "se": 0.08648808657870016,
+        "ipw_incremental_profit_total": 95.41799911677845,
+        "spend": 768.0000000000002,
+        "emailed_share": 1.0,
+        "arm_mix": {
+          "1": 0.0,
+          "2": 1.0
+        }
+      }
+    },
+    "lp_ge_greedy_all_budgets": true,
+    "lp_minus_greedy_objective": {
+      "0.05": 0.8233942426513181,
+      "0.1": 6.209520284285702,
+      "0.2": 73.76447049704541,
+      "0.3": 149.60969024786493,
+      "0.5": 189.23835225735843,
+      "0.75": 56.294972397847914,
+      "1.0": 2.2737367544323206e-13
+    },
+    "lp_minus_lagrangian_objective": {
+      "0.05": 0.16477800884086946,
+      "0.1": 5.684341886080802e-14,
+      "0.2": 3.8497550783889665,
+      "0.3": 0.862448452481658,
+      "0.5": 0.20717673589524566,
+      "0.75": 0.035727883380104686,
+      "1.0": 2.2737367544323206e-13
+    },
+    "table": [
+      {
+        "budget_frac": 0.05,
+        "budget": 76.8,
+        "policy": "lp",
+        "predicted_objective": 245.19372182143206,
+        "ipw_incremental_profit_per_customer": -0.03362976563534796,
+        "se": 0.041522981331932614,
+        "ipw_incremental_profit_total": -430.4610001324539,
+        "spend": 76.8,
+        "emailed_share": 0.1,
+        "share_Mens E-Mail": 0.0,
+        "share_Womens E-Mail": 0.1,
+        "lp_seconds": 0.09748545801267028,
+        "n_fractional": 0.0
+      },
+      {
+        "budget_frac": 0.05,
+        "budget": 76.8,
+        "policy": "greedy",
+        "predicted_objective": 244.37032757878075,
+        "ipw_incremental_profit_per_customer": -0.03350320313537327,
+        "se": 0.04152296789260151,
+        "ipw_incremental_profit_total": -428.8410001327779,
+        "spend": 76.74000000000001,
+        "emailed_share": 0.099921875,
+        "share_Mens E-Mail": 0.0,
+        "share_Womens E-Mail": 0.099921875,
+        "lp_seconds": null,
+        "n_fractional": null
+      },
+      {
+        "budget_frac": 0.05,
+        "budget": 76.8,
+        "policy": "lagrangian",
+        "predicted_objective": 245.0289438125912,
+        "ipw_incremental_profit_per_customer": -0.03362976563534796,
+        "se": 0.041522981331932614,
+        "ipw_incremental_profit_total": -430.4610001324539,
+        "spend": 76.74000000000001,
+        "emailed_share": 0.099921875,
+        "share_Mens E-Mail": 0.0,
+        "share_Womens E-Mail": 0.099921875,
+        "lp_seconds": null,
+        "n_fractional": null
+      },
+      {
+        "budget_frac": 0.05,
+        "budget": 76.8,
+        "policy": "random_same_budget",
+        "predicted_objective": 74.68701944958553,
+        "ipw_incremental_profit_per_customer": 0.002848429687784831,
+        "se": 0.004765232667037467,
+        "ipw_incremental_profit_total": 36.459900003645835,
+        "spend": 76.8,
+        "emailed_share": 0.05,
+        "share_Mens E-Mail": 0.05,
+        "share_Womens E-Mail": 0.0,
+        "lp_seconds": null,
+        "n_fractional": null
+      },
+      {
+        "budget_frac": 0.1,
+        "budget": 153.6,
+        "policy": "lp",
+        "predicted_objective": 438.423328186667,
+        "ipw_incremental_profit_per_customer": -0.01639125001958167,
+        "se": 0.04933179539041249,
+        "ipw_incremental_profit_total": -209.80800025064536,
+        "spend": 153.6,
+        "emailed_share": 0.2,
+        "share_Mens E-Mail": 0.0,
+        "share_Womens E-Mail": 0.2,
+        "lp_seconds": 0.09628283302299678,
+        "n_fractional": 0.0
+      },
+      {
+        "budget_frac": 0.1,
+        "budget": 153.6,
+        "policy": "greedy",
+        "predicted_objective": 432.2138079023813,
+        "ipw_incremental_profit_per_customer": -0.016011562519657616,
+        "se": 0.049331751012014535,
+        "ipw_incremental_profit_total": -204.9480002516175,
+        "spend": 153.54,
+        "emailed_share": 0.199921875,
+        "share_Mens E-Mail": 0.0,
+        "share_Womens E-Mail": 0.199921875,
+        "lp_seconds": null,
+        "n_fractional": null
+      },
+      {
+        "budget_frac": 0.1,
+        "budget": 153.6,
+        "policy": "lagrangian",
+        "predicted_objective": 438.42332818666694,
+        "ipw_incremental_profit_per_customer": -0.01639125001958167,
+        "se": 0.04933179539041249,
+        "ipw_incremental_profit_total": -209.80800025064536,
+        "spend": 153.6,
+        "emailed_share": 0.2,
+        "share_Mens E-Mail": 0.0,
+        "share_Womens E-Mail": 0.2,
+        "lp_seconds": null,
+        "n_fractional": null
+      },
+      {
+        "budget_frac": 0.1,
+        "budget": 153.6,
+        "policy": "random_same_budget",
+        "predicted_objective": 149.37403889917107,
+        "ipw_incremental_profit_per_customer": 0.0056968593755696885,
+        "se": 0.009530465334074931,
+        "ipw_incremental_profit_total": 72.91980000729201,
+        "spend": 153.6,
+        "emailed_share": 0.1,
+        "share_Mens E-Mail": 0.1,
+        "share_Womens E-Mail": 0.0,
+        "lp_seconds": null,
+        "n_fractional": null
+      },
+      {
+        "budget_frac": 0.2,
+        "budget": 307.2,
+        "policy": "lp",
+        "predicted_objective": 747.2707919000592,
+        "ipw_incremental_profit_per_customer": 0.02646492184600524,
+        "se": 0.05629158418812298,
+        "ipw_incremental_profit_total": 338.7509996288671,
+        "spend": 307.2,
+        "emailed_share": 0.4,
+        "share_Mens E-Mail": 0.0,
+        "share_Womens E-Mail": 0.4,
+        "lp_seconds": 0.08387650002259761,
+        "n_fractional": 0.0
+      },
+      {
+        "budget_frac": 0.2,
+        "budget": 307.2,
+        "policy": "greedy",
+        "predicted_objective": 673.5063214030138,
+        "ipw_incremental_profit_per_customer": 0.03003539060824145,
+        "se": 0.05811715012975572,
+        "ipw_incremental_profit_total": 384.45299978549053,
+        "spend": 307.14,
+        "emailed_share": 0.330390625,
+        "share_Mens E-Mail": 0.06953125,
+        "share_Womens E-Mail": 0.260859375,
+        "lp_seconds": null,
+        "n_fractional": null
+      },
+      {
+        "budget_frac": 0.2,
+        "budget": 307.2,
+        "policy": "lagrangian",
+        "predicted_objective": 743.4210368216702,
+        "ipw_incremental_profit_per_customer": 0.02670398434595743,
+        "se": 0.05629154550400174,
+        "ipw_incremental_profit_total": 341.8109996282551,
+        "spend": 305.1,
+        "emailed_share": 0.397265625,
+        "share_Mens E-Mail": 0.0,
+        "share_Womens E-Mail": 0.397265625,
+        "lp_seconds": null,
+        "n_fractional": null
+      },
+      {
+        "budget_frac": 0.2,
+        "budget": 307.2,
+        "policy": "random_same_budget",
+        "predicted_objective": 298.74807779834214,
+        "ipw_incremental_profit_per_customer": 0.011393718751139377,
+        "se": 0.019060930668149862,
+        "ipw_incremental_profit_total": 145.83960001458402,
+        "spend": 307.2,
+        "emailed_share": 0.2,
+        "share_Mens E-Mail": 0.2,
+        "share_Womens E-Mail": 0.0,
+        "lp_seconds": null,
+        "n_fractional": null
+      },
+      {
+        "budget_frac": 0.3,
+        "budget": 460.79999999999995,
+        "policy": "lp",
+        "predicted_objective": 1011.4306687528145,
+        "ipw_incremental_profit_per_customer": 0.051919453085952444,
+        "se": 0.06558601086582916,
+        "ipw_incremental_profit_total": 664.5689995001912,
+        "spend": 460.79999999998404,
+        "emailed_share": 0.5985156249999792,
+        "share_Mens E-Mail": 0.001484375,
+        "share_Womens E-Mail": 0.5970312499999791,
+        "lp_seconds": 0.0840777910198085,
+        "n_fractional": 0.0
+      },
+      {
+        "budget_frac": 0.3,
+        "budget": 460.79999999999995,
+        "policy": "greedy",
+        "predicted_objective": 861.8209785049496,
+        "ipw_incremental_profit_per_customer": 0.040795312484376504,
+        "se": 0.06389404893462534,
+        "ipw_incremental_profit_total": 522.1799998000192,
+        "spend": 460.74,
+        "emailed_share": 0.432109375,
+        "share_Mens E-Mail": 0.1678125,
+        "share_Womens E-Mail": 0.264296875,
+        "lp_seconds": null,
+        "n_fractional": null
+      },
+      {
+        "budget_frac": 0.3,
+        "budget": 460.79999999999995,
+        "policy": "lagrangian",
+        "predicted_objective": 1010.5682203003329,
+        "ipw_incremental_profit_per_customer": 0.05194757808594682,
+        "se": 0.06558600611039415,
+        "ipw_incremental_profit_total": 664.9289995001193,
+        "spend": 460.26,
+        "emailed_share": 0.5978125,
+        "share_Mens E-Mail": 0.001484375,
+        "share_Womens E-Mail": 0.596328125,
+        "lp_seconds": null,
+        "n_fractional": null
+      },
+      {
+        "budget_frac": 0.3,
+        "budget": 460.79999999999995,
+        "policy": "random_same_budget",
+        "predicted_objective": 448.1221166975132,
+        "ipw_incremental_profit_per_customer": 0.017090578126709045,
+        "se": 0.028591396002224795,
+        "ipw_incremental_profit_total": 218.75940002187576,
+        "spend": 460.79999999999984,
+        "emailed_share": 0.29999999999999993,
+        "share_Mens E-Mail": 0.29999999999999993,
+        "share_Womens E-Mail": 0.0,
+        "lp_seconds": null,
+        "n_fractional": null
+      },
+      {
+        "budget_frac": 0.5,
+        "budget": 768.0,
+        "policy": "lp",
+        "predicted_objective": 1383.8567866314481,
+        "ipw_incremental_profit_per_customer": 0.07530398432492288,
+        "se": 0.08197508856092799,
+        "ipw_incremental_profit_total": 963.8909993590129,
+        "spend": 768.0000000001195,
+        "emailed_share": 0.884453125,
+        "share_Mens E-Mail": 0.11554687500015542,
+        "share_Womens E-Mail": 0.7689062499998446,
+        "lp_seconds": 0.4241722500009928,
+        "n_fractional": 0.0
+      },
+      {
+        "budget_frac": 0.5,
+        "budget": 768.0,
+        "policy": "greedy",
+        "predicted_objective": 1194.6184343740897,
+        "ipw_incremental_profit_per_customer": 0.09391992186473536,
+        "se": 0.07900314858902563,
+        "ipw_incremental_profit_total": 1202.1749998686125,
+        "spend": 767.9399999999999,
+        "emailed_share": 0.633203125,
+        "share_Mens E-Mail": 0.36671875,
+        "share_Womens E-Mail": 0.266484375,
+        "lp_seconds": null,
+        "n_fractional": null
+      },
+      {
+        "budget_frac": 0.5,
+        "budget": 768.0,
+        "policy": "lagrangian",
+        "predicted_objective": 1383.6496098955529,
+        "ipw_incremental_profit_per_customer": 0.07536023432490052,
+        "se": 0.08197507487198034,
+        "ipw_incremental_profit_total": 964.6109993587266,
+        "spend": 767.7600000000001,
+        "emailed_share": 0.884296875,
+        "share_Mens E-Mail": 0.115390625,
+        "share_Womens E-Mail": 0.76890625,
+        "lp_seconds": null,
+        "n_fractional": null
+      },
+      {
+        "budget_frac": 0.5,
+        "budget": 768.0,
+        "policy": "random_same_budget",
+        "predicted_objective": 746.8701944958555,
+        "ipw_incremental_profit_per_customer": 0.028484296877848463,
+        "se": 0.04765232667037467,
+        "ipw_incremental_profit_total": 364.5990000364603,
+        "spend": 768.0000000000002,
+        "emailed_share": 0.5,
+        "share_Mens E-Mail": 0.5,
+        "share_Womens E-Mail": 0.0,
+        "lp_seconds": null,
+        "n_fractional": null
+      },
+      {
+        "budget_frac": 0.75,
+        "budget": 1152.0,
+        "policy": "lp",
+        "predicted_objective": 1598.0879550514567,
+        "ipw_incremental_profit_per_customer": 0.050731874974322314,
+        "se": 0.09191815791732891,
+        "ipw_incremental_profit_total": 649.3679996713256,
+        "spend": 1152.0,
+        "emailed_share": 0.9784375,
+        "share_Mens E-Mail": 0.5215625,
+        "share_Womens E-Mail": 0.456875,
+        "lp_seconds": 0.32237945799715817,
+        "n_fractional": 0.0
+      },
+      {
+        "budget_frac": 0.75,
+        "budget": 1152.0,
+        "policy": "greedy",
+        "predicted_objective": 1541.7929826536088,
+        "ipw_incremental_profit_per_customer": 0.049507031235365824,
+        "se": 0.08459877574949005,
+        "ipw_incremental_profit_total": 633.6899998126826,
+        "spend": 1152.0,
+        "emailed_share": 0.884921875,
+        "share_Mens E-Mail": 0.615078125,
+        "share_Womens E-Mail": 0.26984375,
+        "lp_seconds": null,
+        "n_fractional": null
+      },
+      {
+        "budget_frac": 0.75,
+        "budget": 1152.0,
+        "policy": "lagrangian",
+        "predicted_objective": 1598.0522271680766,
+        "ipw_incremental_profit_per_customer": 0.050717812474325136,
+        "se": 0.09191815959944497,
+        "ipw_incremental_profit_total": 649.1879996713617,
+        "spend": 1151.88,
+        "emailed_share": 0.9784375,
+        "share_Mens E-Mail": 0.52140625,
+        "share_Womens E-Mail": 0.45703125,
+        "lp_seconds": null,
+        "n_fractional": null
+      },
+      {
+        "budget_frac": 0.75,
+        "budget": 1152.0,
+        "policy": "random_same_budget",
+        "predicted_objective": 1120.3052917437833,
+        "ipw_incremental_profit_per_customer": 0.042726445316772665,
+        "se": 0.071478490005562,
+        "ipw_incremental_profit_total": 546.8985000546901,
+        "spend": 1152.0,
+        "emailed_share": 0.75,
+        "share_Mens E-Mail": 0.75,
+        "share_Womens E-Mail": 0.0,
+        "lp_seconds": null,
+        "n_fractional": null
+      },
+      {
+        "budget_frac": 1.0,
+        "budget": 1536.0,
+        "policy": "lp",
+        "predicted_objective": 1626.1272920021077,
+        "ipw_incremental_profit_per_customer": 0.05780460936121669,
+        "se": 0.09318104559779711,
+        "ipw_incremental_profit_total": 739.8989998235736,
+        "spend": 1323.9,
+        "emailed_share": 0.99734375,
+        "share_Mens E-Mail": 0.726484375,
+        "share_Womens E-Mail": 0.270859375,
+        "lp_seconds": 0.21531325002433732,
+        "n_fractional": 0.0
+      },
+      {
+        "budget_frac": 1.0,
+        "budget": 1536.0,
+        "policy": "greedy",
+        "predicted_objective": 1626.1272920021074,
+        "ipw_incremental_profit_per_customer": 0.05780460936121669,
+        "se": 0.09318104559779711,
+        "ipw_incremental_profit_total": 739.8989998235736,
+        "spend": 1323.9,
+        "emailed_share": 0.99734375,
+        "share_Mens E-Mail": 0.726484375,
+        "share_Womens E-Mail": 0.270859375,
+        "lp_seconds": null,
+        "n_fractional": null
+      },
+      {
+        "budget_frac": 1.0,
+        "budget": 1536.0,
+        "policy": "lagrangian",
+        "predicted_objective": 1626.1272920021074,
+        "ipw_incremental_profit_per_customer": 0.05780460936121669,
+        "se": 0.09318104559779711,
+        "ipw_incremental_profit_total": 739.8989998235736,
+        "spend": 1323.9,
+        "emailed_share": 0.99734375,
+        "share_Mens E-Mail": 0.726484375,
+        "share_Womens E-Mail": 0.270859375,
+        "lp_seconds": null,
+        "n_fractional": null
+      },
+      {
+        "budget_frac": 1.0,
+        "budget": 1536.0,
+        "policy": "random_same_budget",
+        "predicted_objective": 1493.740388991711,
+        "ipw_incremental_profit_per_customer": 0.05696859375569693,
+        "se": 0.09530465334074933,
+        "ipw_incremental_profit_total": 729.1980000729206,
+        "spend": 1536.0000000000005,
+        "emailed_share": 1.0,
+        "share_Mens E-Mail": 1.0,
+        "share_Womens E-Mail": 0.0,
+        "lp_seconds": null,
+        "n_fractional": null
+      }
+    ],
+    "sensitivity": [
+      {
+        "margin": 0.15,
+        "cost_multiplier": 0.5,
+        "profit_per_1k": 25.945664042979033,
+        "se_per_1k": 32.79300781016075,
+        "emailed_share": 0.598515625
+      },
+      {
+        "margin": 0.15,
+        "cost_multiplier": 0.75,
+        "profit_per_1k": 16.910507794775583,
+        "se_per_1k": 32.786065949558875,
+        "emailed_share": 0.5985156249999996
+      },
+      {
+        "margin": 0.15,
+        "cost_multiplier": 1.0,
+        "profit_per_1k": 7.8753515465757715,
+        "se_per_1k": 32.77990091445259,
+        "emailed_share": 0.5985156249999792
+      },
+      {
+        "margin": 0.15,
+        "cost_multiplier": 1.5,
+        "profit_per_1k": -24.85582031937972,
+        "se_per_1k": 24.864373585211474,
+        "emailed_share": 0.289921875
+      },
+      {
+        "margin": 0.15,
+        "cost_multiplier": 2.0,
+        "profit_per_1k": -2.4173437517279983,
+        "se_per_1k": 10.046142293964666,
+        "emailed_share": 0.05484375
+      },
+      {
+        "margin": 0.15,
+        "cost_multiplier": 3.0,
+        "profit_per_1k": 0.0,
+        "se_per_1k": 0.0,
+        "emailed_share": 0.0
+      },
+      {
+        "margin": 0.2,
+        "cost_multiplier": 0.5,
+        "profit_per_1k": 40.61765622277626,
+        "se_per_1k": 43.729026530706925,
+        "emailed_share": 0.5985156249999792
+      },
+      {
+        "margin": 0.2,
+        "cost_multiplier": 0.75,
+        "profit_per_1k": 31.582499974570876,
+        "se_per_1k": 43.72159939154286,
+        "emailed_share": 0.5985156249999996
+      },
+      {
+        "margin": 0.2,
+        "cost_multiplier": 1.0,
+        "profit_per_1k": 22.547343726371114,
+        "se_per_1k": 43.71475459941183,
+        "emailed_share": 0.5985156249999792
+      },
+      {
+        "margin": 0.2,
+        "cost_multiplier": 1.5,
+        "profit_per_1k": 4.49812497995612,
+        "se_per_1k": 43.70280786724466,
+        "emailed_share": 0.5985156249999996
+      },
+      {
+        "margin": 0.2,
+        "cost_multiplier": 2.0,
+        "profit_per_1k": -33.14109375917296,
+        "se_per_1k": 33.1524981136153,
+        "emailed_share": 0.289921875
+      },
+      {
+        "margin": 0.2,
+        "cost_multiplier": 3.0,
+        "profit_per_1k": -7.098281251528968,
+        "se_per_1k": 11.135419374215243,
+        "emailed_share": 0.020390625
+      },
+      {
+        "margin": 0.25,
+        "cost_multiplier": 0.5,
+        "profit_per_1k": 55.296679652568336,
+        "se_per_1k": 54.665199464428454,
+        "emailed_share": 0.598515625
+      },
+      {
+        "margin": 0.25,
+        "cost_multiplier": 0.75,
+        "profit_per_1k": 46.254492154366226,
+        "se_per_1k": 54.657482264834876,
+        "emailed_share": 0.5985156249999996
+      },
+      {
+        "margin": 0.25,
+        "cost_multiplier": 1.0,
+        "profit_per_1k": 37.233398406159914,
+        "se_per_1k": 54.65022723750326,
+        "emailed_share": 0.5985156249999792
+      },
+      {
+        "margin": 0.25,
+        "cost_multiplier": 1.5,
+        "profit_per_1k": 19.191210909747255,
+        "se_per_1k": 54.637113499451864,
+        "emailed_share": 0.5985156249999996
+      },
+      {
+        "margin": 0.25,
+        "cost_multiplier": 2.0,
+        "profit_per_1k": 1.1068359133430588,
+        "se_per_1k": 54.625873543770595,
+        "emailed_share": 0.5985156249999792
+      },
+      {
+        "margin": 0.25,
+        "cost_multiplier": 3.0,
+        "profit_per_1k": -39.25839844387658,
+        "se_per_1k": 35.358710836444416,
+        "emailed_share": 0.136328125
+      },
+      {
+        "margin": 0.3,
+        "cost_multiplier": 0.5,
+        "profit_per_1k": 69.98273433236086,
+        "se_per_1k": 65.601449117686,
+        "emailed_share": 0.5985156249999792
+      },
+      {
+        "margin": 0.3,
+        "cost_multiplier": 0.75,
+        "profit_per_1k": 60.92648433416161,
+        "se_per_1k": 65.59353979606038,
+        "emailed_share": 0.5985156249999996
+      },
+      {
+        "margin": 0.3,
+        "cost_multiplier": 1.0,
+        "profit_per_1k": 51.91945308595244,
+        "se_per_1k": 65.58601086582915,
+        "emailed_share": 0.5985156249999792
+      },
+      {
+        "margin": 0.3,
+        "cost_multiplier": 1.5,
+        "profit_per_1k": 33.821015589551045,
+        "se_per_1k": 65.57213189911775,
+        "emailed_share": 0.5985156249999996
+      },
+      {
+        "margin": 0.3,
+        "cost_multiplier": 2.0,
+        "profit_per_1k": 15.750703093151543,
+        "se_per_1k": 65.55980182890518,
+        "emailed_share": 0.5985156249999792
+      },
+      {
+        "margin": 0.3,
+        "cost_multiplier": 3.0,
+        "profit_per_1k": -49.71164063875944,
+        "se_per_1k": 49.72874717042295,
+        "emailed_share": 0.289921875
+      },
+      {
+        "margin": 0.4,
+        "cost_multiplier": 0.5,
+        "profit_per_1k": 99.30562494195766,
+        "se_per_1k": 87.47407144046578,
+        "emailed_share": 0.5985156249999792
+      },
+      {
+        "margin": 0.4,
+        "cost_multiplier": 0.75,
+        "profit_per_1k": 90.27046869375229,
+        "se_per_1k": 87.46591677723342,
+        "emailed_share": 0.5985156249999996
+      },
+      {
+        "margin": 0.4,
+        "cost_multiplier": 1.0,
+        "profit_per_1k": 81.2353124455488,
+        "se_per_1k": 87.45805306141385,
+        "emailed_share": 0.5985156249999792
+      },
+      {
+        "margin": 0.4,
+        "cost_multiplier": 1.5,
+        "profit_per_1k": 63.16499994914187,
+        "se_per_1k": 87.44319878308572,
+        "emailed_share": 0.5985156249999996
+      },
+      {
+        "margin": 0.4,
+        "cost_multiplier": 2.0,
+        "profit_per_1k": 45.09468745273473,
+        "se_per_1k": 87.42950919882368,
+        "emailed_share": 0.5985156249999792
+      },
+      {
+        "margin": 0.4,
+        "cost_multiplier": 3.0,
+        "profit_per_1k": 8.99624995991224,
+        "se_per_1k": 87.40561573448932,
+        "emailed_share": 0.5985156249999996
+      },
+      {
+        "margin": 0.5,
+        "cost_multiplier": 0.5,
+        "profit_per_1k": 128.64960930154646,
+        "se_per_1k": 109.34676844113214,
+        "emailed_share": 0.598515625
+      },
+      {
+        "margin": 0.5,
+        "cost_multiplier": 0.75,
+        "profit_per_1k": 119.61445305334301,
+        "se_per_1k": 109.33846833328262,
+        "emailed_share": 0.5985156249999996
+      },
+      {
+        "margin": 0.5,
+        "cost_multiplier": 1.0,
+        "profit_per_1k": 110.57929680513948,
+        "se_per_1k": 109.33040094465433,
+        "emailed_share": 0.5985156249999792
+      },
+      {
+        "margin": 0.5,
+        "cost_multiplier": 1.5,
+        "profit_per_1k": 92.50898430873245,
+        "se_per_1k": 109.31496452966975,
+        "emailed_share": 0.5985156249999996
+      },
+      {
+        "margin": 0.5,
+        "cost_multiplier": 2.0,
+        "profit_per_1k": 74.43867181232545,
+        "se_per_1k": 109.3004595906661,
+        "emailed_share": 0.5985156249999792
+      },
+      {
+        "margin": 0.5,
+        "cost_multiplier": 3.0,
+        "profit_per_1k": 38.34023431950295,
+        "se_per_1k": 109.27423630033749,
+        "emailed_share": 0.5985156249999996
+      }
+    ]
+  },
+  "dual_and_pacing": {
+    "assumptions": {
+      "value_per_visit": 3.0,
+      "cost_tiers": [
+        0.015,
+        0.02,
+        0.03
+      ],
+      "budget_frac": 0.15,
+      "lp_check_rows": 50000,
+      "traffic_surge": 1.25,
+      "quality_tilt": 1.5,
+      "traffic_weights": [
+        0.35,
+        0.25,
+        0.2,
+        0.18,
+        0.2,
+        0.3,
+        0.55,
+        0.85,
+        1.1,
+        1.2,
+        1.15,
+        1.1,
+        1.2,
+        1.1,
+        1.0,
+        1.0,
+        1.1,
+        1.25,
+        1.45,
+        1.6,
+        1.65,
+        1.5,
+        1.1,
+        0.7
+      ],
+      "quality_profile": [
+        -0.6,
+        -0.8,
+        -1.0,
+        -1.0,
+        -1.0,
+        -0.8,
+        -0.4,
+        0.0,
+        0.2,
+        0.1,
+        0.0,
+        0.0,
+        0.1,
+        0.0,
+        -0.1,
+        0.0,
+        0.2,
+        0.4,
+        0.7,
+        0.9,
+        1.0,
+        0.9,
+        0.4,
+        -0.2
+      ],
+      "odg_eta": 0.5,
+      "pid": {
+        "kp": 2.0,
+        "ki": 0.5,
+        "kd": 0.5
+      },
+      "seed_reference_day": 101,
+      "seed_test_day": 202
+    },
+    "static_dual": {
+      "n_users": 2795919,
+      "budget": 9084.648749999998,
+      "lambda": 0.920399354467585,
+      "iterations": 35,
+      "seconds": 0.1516,
+      "spend": 9084.64,
+      "fit_error": 9.631632702424656e-07,
+      "cost_tiers": [
+        0.015,
+        0.02,
+        0.03
+      ],
+      "tier_cuts_response_score": [
+        0.0009996400100775404,
+        0.008644834572624646
+      ],
+      "dual": {
+        "predicted_net": 32591.28262733214,
+        "n_treated": 302977.0,
+        "incremental": 17655.3654145176,
+        "incremental_ci_low": 16326.049615159,
+        "incremental_ci_high": 18984.6812138762,
+        "spend": 9084.64,
+        "net_value": 43881.4562435528
+      },
+      "equal_cost_ranking": {
+        "predicted_net": 32589.34766103877,
+        "n_treated": 302829.0,
+        "incremental": 17704.173393021898,
+        "incremental_ci_low": 16375.161612884163,
+        "incremental_ci_high": 19033.185173159633,
+        "spend": 9084.619999999999,
+        "net_value": 44027.90017906569
+      },
+      "lp_check": {
+        "n_users": 50000,
+        "lp_objective": 570.2027699427422,
+        "lp_seconds": 0.269,
+        "dual_objective": 570.1966690700432,
+        "dual_seconds": 0.002,
+        "max_single_user_value": 0.14763204581596892
+      }
+    },
+    "online_pacing": {
+      "budget_day": 7267.718999999999,
+      "lambda0_reference_day": 0.9193103350759928,
+      "lambda_oracle": 1.7897325711617444,
+      "target_profile": [
+        0.00858612815363412,
+        0.005335240872701612,
+        0.003953008501391106,
+        0.0035348171788608575,
+        0.003933199438744936,
+        0.006693262167444576,
+        0.01519135004265136,
+        0.031278509918298864,
+        0.04541337661980786,
+        0.0469892976036572,
+        0.042426610174160446,
+        0.0400429196357403,
+        0.0460791812254146,
+        0.039721572619480505,
+        0.03415192450547109,
+        0.036406856136691264,
+        0.04581285938317191,
+        0.05939197182710835,
+        0.08493355710235924,
+        0.10758852174867381,
+        0.11733017855665868,
+        0.10028558065312619,
+        0.052596362835998244,
+        0.02232371309875278
+      ],
+      "strategies": {
+        "static": {
+          "attainment": 0.9999987616472242,
+          "exhausted_hour": 20,
+          "hours_without_budget": 3,
+          "predicted_value": 33319.86883878778,
+          "lambda_path": [
+            0.9193103350759928,
+            0.9193103350759928,
+            0.9193103350759928,
+            0.9193103350759928,
+            0.9193103350759928,
+            0.9193103350759928,
+            0.9193103350759928,
+            0.9193103350759928,
+            0.9193103350759928,
+            0.9193103350759928,
+            0.9193103350759928,
+            0.9193103350759928,
+            0.9193103350759928,
+            0.9193103350759928,
+            0.9193103350759928,
+            0.9193103350759928,
+            0.9193103350759928,
+            0.9193103350759928,
+            0.9193103350759928,
+            0.9193103350759928,
+            0.9193103350759928,
+            0.9193103350759928,
+            0.9193103350759928,
+            0.9193103350759928
+          ],
+          "cum_spend_share": [
+            0.01078192483776547,
+            0.017401608400104632,
+            0.022170642535849286,
+            0.02635627491926973,
+            0.03116245963829918,
+            0.03893381128246704,
+            0.058298896806549635,
+            0.09686808199381404,
+            0.15384469322493075,
+            0.21146799979470873,
+            0.2648134854966188,
+            0.3150465778877803,
+            0.37411050152049097,
+            0.4245912644668845,
+            0.4680024090089341,
+            0.5139783197451637,
+            0.5709700663991001,
+            0.6456468666441288,
+            0.7509412513059465,
+            0.8851690606089755,
+            0.9999987616472242,
+            0.9999987616472242,
+            0.9999987616472242,
+            0.9999987616472242
+          ],
+          "n_treated": 242383.0,
+          "incremental": 14047.18414527109,
+          "incremental_ci_low": 12859.095539786784,
+          "incremental_ci_high": 15235.272750755397,
+          "spend": 7267.709999999999,
+          "net_value": 34873.84243581327
+        },
+        "odg": {
+          "attainment": 0.9999960097521661,
+          "exhausted_hour": 23,
+          "hours_without_budget": 0,
+          "predicted_value": 37077.18108201198,
+          "lambda_path": [
+            0.9193103350759928,
+            1.047179186136757,
+            1.1476058896854435,
+            1.2065456035802107,
+            1.2475105756884783,
+            1.2981068502321929,
+            1.312900895043258,
+            1.3857916223458457,
+            1.434822154290056,
+            1.483323939215312,
+            1.517298635296156,
+            1.5597725887331666,
+            1.603313295598422,
+            1.657060096317922,
+            1.6932541433957802,
+            1.727660912907234,
+            1.758473722736791,
+            1.77920568939009,
+            1.813537865648443,
+            1.8403530063473177,
+            1.8748187460391614,
+            1.9219866146967226,
+            1.9920806572248524,
+            2.1723822854233052
+          ],
+          "cum_spend_share": [
+            0.01078192483776547,
+            0.01717457705780865,
+            0.021578985098350673,
+            0.025388983806335943,
+            0.029702579309959575,
+            0.03656305368988538,
+            0.05388760902836229,
+            0.08799322043133483,
+            0.1372989241879055,
+            0.18671470374680152,
+            0.23186779786064937,
+            0.2743721929810441,
+            0.3239695976137769,
+            0.36507603004464,
+            0.40014755661301726,
+            0.4371440337745586,
+            0.48264111477067306,
+            0.542953022812247,
+            0.6272738392885031,
+            0.7344037379540955,
+            0.8509781404592007,
+            0.9482342396562115,
+            0.9976802900607469,
+            0.9999960097521658
+          ],
+          "n_treated": 242270.0,
+          "incremental": 16258.860372737941,
+          "incremental_ci_low": 15022.164866325076,
+          "incremental_ci_high": 17495.55587915081,
+          "spend": 7267.689999999999,
+          "net_value": 41508.891118213825
+        },
+        "pid": {
+          "attainment": 0.9999973856996952,
+          "exhausted_hour": 21,
+          "hours_without_budget": 2,
+          "predicted_value": 35217.27706096081,
+          "lambda_path": [
+            0.9193103350759928,
+            0.9258977251283868,
+            0.92967675203073,
+            0.9331608096370483,
+            0.9368038408265651,
+            0.9414656691855062,
+            0.9468969122686748,
+            0.9617282383367787,
+            0.9856857776272152,
+            1.022197056331987,
+            1.0576355413523975,
+            1.0979483425523786,
+            1.1396039961044133,
+            1.1908366710620761,
+            1.237427668851657,
+            1.2851263927126921,
+            1.3351075049822503,
+            1.3874629714566122,
+            1.4476303909559538,
+            1.5104348568137353,
+            1.5798628819945013,
+            1.6510568689344096,
+            1.5880504929055803,
+            1.4870809153948596
+          ],
+          "cum_spend_share": [
+            0.01078192483776547,
+            0.017376841344581433,
+            0.02212523626739009,
+            0.02629848512304893,
+            0.031077150891497048,
+            0.038765945683920916,
+            0.05794527829157953,
+            0.0960879197448333,
+            0.15188534394353995,
+            0.2077570693088162,
+            0.25896020470796965,
+            0.30674686239245086,
+            0.3622993679309837,
+            0.4086564161327648,
+            0.44823417085883493,
+            0.4897217407552495,
+            0.5405024602629795,
+            0.6066194909296853,
+            0.6983291456370289,
+            0.8137807749584157,
+            0.9384333654066707,
+            0.9999973856996952,
+            0.9999973856996952,
+            0.9999973856996952
+          ],
+          "n_treated": 242301.0,
+          "incremental": 15387.135050694564,
+          "incremental_ci_low": 14175.771029317008,
+          "incremental_ci_high": 16598.49907207212,
+          "spend": 7267.7,
+          "net_value": 38893.7051520837
+        },
+        "oracle": {
+          "attainment": 0.9999960097521657,
+          "exhausted_hour": null,
+          "hours_without_budget": 0,
+          "predicted_value": 37459.27277917399,
+          "lambda_path": [
+            1.7897325711617444,
+            1.7897325711617444,
+            1.7897325711617444,
+            1.7897325711617444,
+            1.7897325711617444,
+            1.7897325711617444,
+            1.7897325711617444,
+            1.7897325711617444,
+            1.7897325711617444,
+            1.7897325711617444,
+            1.7897325711617444,
+            1.7897325711617444,
+            1.7897325711617444,
+            1.7897325711617444,
+            1.7897325711617444,
+            1.7897325711617444,
+            1.7897325711617444,
+            1.7897325711617444,
+            1.7897325711617444,
+            1.7897325711617444,
+            1.7897325711617444,
+            1.7897325711617444,
+            1.7897325711617444,
+            1.7897325711617444
+          ],
+          "cum_spend_share": [
+            0.008441438090823485,
+            0.013720948759851925,
+            0.017390600819872443,
+            0.02058142313977778,
+            0.024312992838606294,
+            0.030376793599202697,
+            0.04570484907300451,
+            0.07653432940927066,
+            0.12183327396119159,
+            0.16748308513302418,
+            0.2100232548891692,
+            0.25013350130898493,
+            0.2975527810031955,
+            0.33744975555600615,
+            0.3717617590883398,
+            0.40826289513941727,
+            0.4534957942099431,
+            0.5136425885480077,
+            0.598396828495876,
+            0.7067320571968654,
+            0.8256428186062507,
+            0.9257925354568306,
+            0.9775570574478294,
+            0.9999960097518474
+          ],
+          "n_treated": 242265.0,
+          "incremental": 16555.872694345424,
+          "incremental_ci_low": 15314.69192505964,
+          "incremental_ci_high": 17797.053463631204,
+          "spend": 7267.69,
+          "net_value": 42399.92808303626
+        }
+      }
+    },
+    "seconds": 2.6
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "description": "先做 5 次 8 线程 LightGBM 拟合，再拟合 CausalForestDML（同一进程）",
+  "runs": [
+    {
+      "omp_wait_policy": "default",
+      "rows": 100000,
+      "fit_seconds": 23.283579667004233,
+      "loadavg_1m_before": 11.44
+    },
+    {
+      "omp_wait_policy": "PASSIVE",
+      "rows": 100000,
+      "fit_seconds": 22.484158708000905,
+      "loadavg_1m_before": 14.3
+    }
+  ],
+  "slowdown_default_vs_passive": 1.0355548530583383,
+  "date": "2026-12-09"
+}

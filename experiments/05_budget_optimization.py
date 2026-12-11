@@ -1,0 +1,407 @@
+"""阶段 5：预算约束下的投放决策。
+
+A. Criteo 单臂效率前沿：触达比例 B ∈ {10%…100%}，Random vs Response vs 冠军 Uplift 模型的
+   净增量访问、增量 ROI、iCAC（Test RCT 实测，含 95% CI）。Criteo 由处理比例不同的子实验拼接，处理比例随 X 变化，
+   因此触达人群内的增量用交叉拟合 e(X) 加权的组间差（未加权组间差会把全量 ATE 从约 0.77 pp 抬高到约 1.03 pp）。
+B. Criteo 单位经济敏感性 V×C：冠军 τ̂ 在 Valid 上分箱 + PAVA 校准为真实 uplift（同样 e(X) 加权），决策规则 “V·τ̂ > C 才触达”，
+   在 Test 上实测净收益相对最优“一刀切”（全投 / 全不投）的提升。
+C. Hillstrom 多臂线性规划：v_{i,a} = margin·τ̂_{i,a} - c_a，总预算 + 单客至多一封邮件，HiGHS 精确求解；
+   与贪心、拉格朗日对偶、同预算随机投放对比；离线价值用 RCT 上的 IPW 无偏估计（相对“不发邮件”）。
+D. Hillstrom LP 的 毛利率（客单价口径）× 邮件成本 二维敏感性热力图。
+E. Criteo 全量 Test（约 280 万用户）+ 三档差异化触达成本：拉格朗日对偶二分求 λ*（触达 ⇔ V·τ̂ - (1+λ)c > 0），
+   报告预算贴合误差、耗时，与“等成本排序”的净收益对比；子样本上与 HiGHS 精确 LP 交叉验证。
+F. 24 时段在线 Pacing 仿真：Valid 作“前一日”校准静态 λ0 与目标消耗曲线，Test 作当日（流量比预测多 25%），
+   对比静态 λ0 / 在线对偶梯度 / PID / 全知 λ*（上界）的预算达成率、耗尽时段与实测增量。
+所有成本、客单价与仿真构造假设都来自 configs/config.yaml。
+"""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import numpy as np
+import pandas as pd
+
+from src.experiment.ab_design import weighted_group_diff
+from src.optimization.pacing import (assign_hours, dual_threshold_allocation, equal_cost_ranking,
+                                     reference_spend_profile, simulate_pacing)
+from src.optimization.budget_allocator import (apply_calibration, apply_calibration_smooth, bin_centers,
+                                               calibrate_by_bins, greedy_allocation,
+                                               ipw_policy_uplift, lagrangian_allocation, policy_matrix,
+                                               single_arm_frontier, solve_lp_allocation)
+from src.utils.config import context_from_cli
+from src.utils.plotting import ARM_COLORS, DIV_CMAP, INK, MUTED, RANDOM_GRAY, color, label, plt, save
+from src.utils.reproducibility import Timer, load_json, track_stage
+
+
+# ---------------------------------------------------------------- A / B：Criteo
+def criteo_sensitivity(y, t, tau_cal, values, costs, e) -> pd.DataFrame:
+    """决策规则 V·τ̂_cal > C 的实测净收益；增量与“全部触达”的 ATE 都用 e(X) 加权组间差。"""
+    N = len(y)
+    ate = weighted_group_diff(y, t, np.ones(N), e)[0]
+    rows = []
+    for V in values:
+        for C in costs:
+            sel = V * tau_cal > C
+            n_sel = int(sel.sum())
+            if n_sel and (t[sel] == 1).sum() > 1 and (t[sel] == 0).sum() > 1:
+                inc = weighted_group_diff(y, t, sel.astype(float), e)[0] * n_sel
+            else:
+                inc = 0.0
+            net = V * inc - C * n_sel
+            blanket_all = V * ate * N - C * N
+            best_blanket = max(0.0, blanket_all)
+            rows.append({"value": V, "cost": C, "share_targeted": n_sel / N, "net_value": net,
+                         "net_per_1k": net / N * 1000, "best_blanket_per_1k": best_blanket / N * 1000,
+                         "gain_vs_best_blanket_per_1k": (net - best_blanket) / N * 1000,
+                         "blanket_choice": "treat_all" if blanket_all > 0 else "treat_none"})
+    return pd.DataFrame(rows)
+
+
+def plot_frontier(fr: pd.DataFrame, order: list[str], path: Path, V: float, C: float) -> None:
+    fig, axes = plt.subplots(1, 3, figsize=(13.5, 4.1))
+    for p in order:
+        d = fr[fr["policy"] == p].sort_values("budget_frac")
+        x = d["budget_frac"] * 100
+        c = color(p)
+        ls = "--" if p == "random" else "-"
+        axes[0].plot(x, d["incremental"], color=c, ls=ls, marker="o", ms=5, label=label(p))
+        axes[0].fill_between(x, d["incremental_ci_low"], d["incremental_ci_high"], color=c, alpha=0.10, lw=0)
+        axes[1].plot(x, d["roi"] * 100, color=c, ls=ls, marker="o", ms=5, label=label(p))
+        axes[2].plot(x, d["icac"].replace(np.inf, np.nan), color=c, ls=ls, marker="o", ms=5, label=label(p))
+    axes[0].set(title="Incremental visits (test, e(X)-weighted, 95% CI)", xlabel="Budget: % of users targeted", ylabel="Incremental visits")
+    axes[1].set(title=f"Incremental ROI (V={V}, C={C})", xlabel="Budget: % of users targeted", ylabel="ROI (%)")
+    axes[1].axhline(0, color=MUTED, lw=0.8)
+    axes[2].set(title="iCAC: cost per incremental visit", xlabel="Budget: % of users targeted", ylabel="Cost / incremental visit")
+    axes[0].legend(loc="lower right")
+    save(fig, path)
+
+
+def plot_heat(mat: pd.DataFrame, annot: pd.DataFrame | None, path: Path, title: str, xlabel: str, ylabel: str,
+              cbar: str, fmt: str = "{:+.1f}", annot_fmt: str = "{:.0%}") -> None:
+    fig, ax = plt.subplots(figsize=(7.4, 5.0))
+    arr = mat.to_numpy(dtype=float)
+    lim = float(np.nanmax(np.abs(arr))) or 1.0
+    im = ax.imshow(arr, cmap=DIV_CMAP, vmin=-lim, vmax=lim, origin="lower", aspect="auto")
+    ax.set_xticks(range(mat.shape[1]), [str(c) for c in mat.columns])
+    ax.set_yticks(range(mat.shape[0]), [str(i) for i in mat.index])
+    for i in range(arr.shape[0]):
+        for j in range(arr.shape[1]):
+            txt = fmt.format(arr[i, j]) + ("\n" + annot_fmt.format(annot.iat[i, j]) if annot is not None else "")
+            ax.text(j, i, txt, ha="center", va="center", fontsize=7.5, color="white" if abs(arr[i, j]) > 0.6 * lim else INK)
+    ax.grid(False)
+    ax.set(title=title, xlabel=xlabel, ylabel=ylabel)
+    fig.colorbar(im, ax=ax, fraction=0.04, pad=0.02, label=cbar)
+    save(fig, path)
+
+
+# ---------------------------------------------------------------- C / D：Hillstrom LP
+def hillstrom_inputs(ctx, split: str):
+    H, B = ctx.cfg["data"]["hillstrom"], ctx.cfg["budget"]["hillstrom"]
+    hp = pd.read_parquet(ctx.processed / f"hillstrom_preds_{split}.parquet")
+    arm_names = [k for k, v in sorted(H["arms"].items(), key=lambda kv: kv[1]) if v > 0]
+    arm_ids = [H["arms"][a] for a in arm_names]
+    tau = hp[[f"tau_{a}" for a in arm_ids]].to_numpy()
+    costs = np.array([B["arm_costs"][a] for a in arm_names])
+    return hp, arm_names, tau, costs, np.asarray(H["design_arm_ratio"], dtype=float)
+
+
+def evaluate_alloc(x: np.ndarray, hp: pd.DataFrame, costs: np.ndarray, margin: float, arm_probs: np.ndarray) -> dict:
+    arm = hp["arm"].to_numpy()
+    cost_by_arm = np.r_[0.0, costs]
+    reward = margin * hp[ctx_outcome].to_numpy() - cost_by_arm[arm]
+    base = np.zeros((len(arm), len(costs) + 1))
+    base[:, 0] = 1.0
+    up = ipw_policy_uplift(policy_matrix(x), base, arm, reward, arm_probs)
+    return {"ipw_incremental_profit_per_customer": up["value"], "se": up["se"],
+            "ipw_incremental_profit_total": up["value"] * len(arm), "spend": float((x * costs[None, :]).sum()),
+            "emailed_share": float(x.sum() / len(arm)),
+            "arm_mix": {str(a): float(x[:, j].sum() / len(arm)) for j, a in enumerate(range(1, len(costs) + 1))}}
+
+
+ctx_outcome = "spend"
+
+
+def run_hillstrom_lp(ctx) -> tuple[dict, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    global ctx_outcome
+    B = ctx.cfg["budget"]["hillstrom"]
+    ctx_outcome = B["outcome"]
+    hp, arm_names, tau, costs, arm_probs = hillstrom_inputs(ctx, "test")
+    m = float(B["margin"])
+    values = m * tau - costs[None, :]
+    N = len(hp)
+    rows = []
+    rng = np.random.default_rng(ctx.seed)
+    arm = hp["arm"].to_numpy()
+    reward_all = m * hp[ctx_outcome].to_numpy() - np.r_[0.0, costs][arm]
+    # 各臂的平均实测净收益（RCT），供“同预算随机投放”挑选更优的那一臂
+    arm_net = {j: float(reward_all[arm == j + 1].mean() - reward_all[arm == 0].mean()) for j in range(len(costs))}
+    best_arm = max(arm_net, key=arm_net.get)
+    for frac in B["budget_fracs"]:
+        budget = frac * N * costs.max()
+        with Timer() as tl:
+            lp = solve_lp_allocation(values, costs, budget)
+        gr = greedy_allocation(values, costs, budget)
+        lg = lagrangian_allocation(values, costs, budget)
+        xr = np.zeros_like(values)
+        xr[:, best_arm] = min(1.0, budget / (N * costs[best_arm]))
+        for name, x, obj in (("lp", lp.x, lp.objective), ("greedy", gr.x, gr.objective),
+                             ("lagrangian", lg.x, lg.objective), ("random_same_budget", xr, float((values * xr).sum()))):
+            ev = evaluate_alloc(x, hp, costs, m, arm_probs)
+            rows.append({"budget_frac": frac, "budget": budget, "policy": name, "predicted_objective": obj,
+                         **{k: v for k, v in ev.items() if k != "arm_mix"},
+                         **{f"share_{arm_names[j]}": ev["arm_mix"][str(j + 1)] for j in range(len(costs))},
+                         "lp_seconds": tl.seconds if name == "lp" else None,
+                         "n_fractional": int(((x > 1e-6) & (x < 1 - 1e-6)).sum()) if name == "lp" else None})
+    tab = pd.DataFrame(rows)
+    blankets = {}
+    for j, a in enumerate(arm_names):
+        x = np.zeros_like(values)
+        x[:, j] = 1.0
+        blankets[f"all_{a}"] = evaluate_alloc(x, hp, costs, m, arm_probs)
+    # D. 敏感性：毛利率 × 成本倍数
+    sens = []
+    frac = B["sensitivity_budget_frac"]
+    for mg in B["margin_grid"]:
+        for mult in B["cost_multiplier_grid"]:
+            c2 = costs * mult
+            v2 = mg * tau - c2[None, :]
+            x = solve_lp_allocation(v2, c2, frac * N * c2.max()).x
+            ev = evaluate_alloc(x, hp, c2, mg, arm_probs)
+            sens.append({"margin": mg, "cost_multiplier": mult, "profit_per_1k": ev["ipw_incremental_profit_per_customer"] * 1000,
+                         "se_per_1k": ev["se"] * 1000, "emailed_share": ev["emailed_share"]})
+    lp_vs = tab.pivot(index="budget_frac", columns="policy", values="predicted_objective")
+    summary = {"margin": m, "arm_costs": dict(zip(arm_names, costs.tolist())), "n_test_customers": N,
+               "arm_probs": arm_probs.tolist(), "outcome": ctx_outcome, "arm_observed_net_uplift_per_customer": {arm_names[j]: v for j, v in arm_net.items()},
+               "random_policy_arm": arm_names[best_arm], "blanket_policies": blankets,
+               "lp_ge_greedy_all_budgets": bool((lp_vs["lp"] >= lp_vs["greedy"] - 1e-9).all()),
+               "lp_minus_greedy_objective": (lp_vs["lp"] - lp_vs["greedy"]).to_dict(),
+               "lp_minus_lagrangian_objective": (lp_vs["lp"] - lp_vs["lagrangian"]).to_dict()}
+    return summary, tab, pd.DataFrame(sens), hp
+
+
+def plot_lp(tab: pd.DataFrame, arm_names: list[str], path: Path) -> None:
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.2))
+    styles = {"lp": ("#00b894", "-", "LP (HiGHS)"), "greedy": ("#f2a600", "-", "Greedy"),
+              "random_same_budget": (RANDOM_GRAY, "--", "Random, same budget")}
+    off = {"lp": -0.6, "greedy": 0.0, "random_same_budget": 0.6}
+    for p, (c, ls, lab) in styles.items():
+        d = tab[tab["policy"] == p].sort_values("budget_frac")
+        x = d["budget_frac"] * 100 + off[p]
+        axes[0].errorbar(x, d["ipw_incremental_profit_per_customer"] * 1000, yerr=1.96 * d["se"] * 1000, color=c,
+                         ls=ls, marker="o", ms=5, capsize=3, lw=1.8, label=lab)
+    axes[0].axhline(0, color=MUTED, lw=0.8)
+    axes[0].set(title="Hillstrom: IPW incremental net profit vs no e-mail (95% CI)", xlabel="Budget (% of cost to e-mail everyone with the dearest arm)",
+                ylabel="Net profit per 1,000 customers")
+    axes[0].legend(loc="upper left")
+    d = tab[tab["policy"] == "lp"].sort_values("budget_frac")
+    xs = np.arange(len(d))
+    bottom = np.zeros(len(d))
+    for a in arm_names:
+        v = d[f"share_{a}"].to_numpy() * 100
+        axes[1].bar(xs, v, bottom=bottom, color=ARM_COLORS.get(a, INK), width=0.7, label=a, edgecolor="white", linewidth=1)
+        bottom += v
+    axes[1].set_xticks(xs, [f"{b:.0%}" for b in d["budget_frac"]])
+    axes[1].set(title="LP allocation mix by budget", xlabel="Budget", ylabel="% of customers e-mailed")
+    axes[1].grid(axis="x", visible=False)
+    axes[1].legend(loc="upper left")
+    save(fig, path)
+
+
+# ---------------------------------------------------------------- E / F：百万级对偶与在线 Pacing
+def realized(y, t, x, e, cost, V) -> dict:
+    """被触达人群的实测增量（e(X) 加权组间差 × 人数）、CI 与净收益。"""
+    n_sel = float(x.sum())
+    if n_sel == 0 or (t[x > 0] == 1).sum() < 2 or (t[x > 0] == 0).sum() < 2:
+        return {"n_treated": n_sel, "incremental": 0.0, "incremental_ci_low": 0.0, "incremental_ci_high": 0.0,
+                "spend": float((cost * x).sum()), "net_value": -float((cost * x).sum())}
+    tau, se = weighted_group_diff(y, t, x, e)
+    spend = float((cost * x).sum())
+    return {"n_treated": n_sel, "incremental": tau * n_sel, "incremental_ci_low": (tau - 1.96 * se) * n_sel,
+            "incremental_ci_high": (tau + 1.96 * se) * n_sel, "spend": spend, "net_value": V * tau * n_sel - spend}
+
+
+def lp_single_arm(values: np.ndarray, costs: np.ndarray, budget: float) -> tuple[float, float]:
+    """HiGHS 精确求解单臂 LP：max Σ(v-c)x，Σcx ≤ B，0≤x≤1。返回 (目标值, 秒数)。"""
+    from scipy import sparse
+    from scipy.optimize import linprog
+
+    with Timer() as tm:
+        res = linprog(-(values - costs), A_ub=sparse.csr_matrix(costs[None, :]), b_ub=[budget], bounds=(0, 1), method="highs")
+    if res.status != 0:
+        raise RuntimeError(res.message)
+    return float(-res.fun), tm.seconds
+
+
+def run_dual_and_pacing(ctx, pt: pd.DataFrame, pv: pd.DataFrame, champ: str, e_te: np.ndarray) -> tuple[dict, dict]:
+    P, tgt = ctx.cfg["pacing"], ctx.cfg["target"]
+    V = float(P["value_per_visit"])
+    y, t = pt[tgt].to_numpy().astype(float), pt["treatment"].to_numpy().astype(float)
+    # 校准（只用 Valid）：分箱 + PAVA 的加权实测 uplift，分段线性插值得到细粒度价值；成本档切点同样取自 Valid
+    cuts, vals = calibrate_by_bins(pv[champ].to_numpy(), pv[tgt].to_numpy().astype(float),
+                                   pv["treatment"].to_numpy().astype(float), e_valid=pv["e_hat"].to_numpy())
+    centers = bin_centers(pv[champ].to_numpy(), cuts)
+    v_te = V * apply_calibration_smooth(pt[champ].to_numpy(), centers, vals)
+    v_va = V * apply_calibration_smooth(pv[champ].to_numpy(), centers, vals)
+    tq = np.quantile(pv["response"].to_numpy(), [1 / 3, 2 / 3])
+    tiers = np.asarray(P["cost_tiers"], dtype=float)
+    c_te = tiers[np.searchsorted(tq, pt["response"].to_numpy(), side="right")]
+    c_va = tiers[np.searchsorted(tq, pv["response"].to_numpy(), side="right")]
+    frac = float(P["budget_frac"])
+
+    # E. 静态对偶（全量 Test）vs 等成本排序，及子样本 LP 交叉验证
+    B = frac * c_te.sum()
+    d = dual_threshold_allocation(v_te, c_te, B, tiebreak=pt[champ].to_numpy())
+    eq = equal_cost_ranking(v_te, c_te, B)
+    n_lp = min(int(P["lp_check_rows"]), len(v_te))
+    sub = np.random.default_rng(ctx.seed).choice(len(v_te), n_lp, replace=False)
+    b_sub = frac * c_te[sub].sum()
+    lp_obj, lp_sec = lp_single_arm(v_te[sub], c_te[sub], b_sub)
+    d_sub = dual_threshold_allocation(v_te[sub], c_te[sub], b_sub, tiebreak=pt[champ].to_numpy()[sub])
+    static = {"n_users": len(v_te), "budget": B, "lambda": d.lam, "iterations": d.iterations,
+              "seconds": round(d.seconds, 4), "spend": d.spend, "fit_error": d.fit_error,
+              "cost_tiers": tiers.tolist(), "tier_cuts_response_score": tq.tolist(),
+              "dual": {"predicted_net": float((d.x * (v_te - c_te)).sum()), **realized(y, t, d.x, e_te, c_te, V)},
+              "equal_cost_ranking": {"predicted_net": float((eq * (v_te - c_te)).sum()), **realized(y, t, eq, e_te, c_te, V)},
+              "lp_check": {"n_users": n_lp, "lp_objective": lp_obj, "lp_seconds": round(lp_sec, 3),
+                           "dual_objective": float((d_sub.x * (v_te[sub] - c_te[sub])).sum()),
+                           "dual_seconds": round(d_sub.seconds, 4),
+                           "max_single_user_value": float((v_te[sub] - c_te[sub]).max())}}
+
+    # F. 24 时段在线 Pacing：Valid 为“前一日”（校准静态 λ0 与目标消耗曲线），Test 为当日（流量比预测多 surge 倍）
+    w, q = np.asarray(P["traffic_weights"], float), np.asarray(P["quality_profile"], float)
+    h_va = assign_hours(v_va, w, q, float(P["quality_tilt"]), int(P["seed_reference_day"]))
+    h_te = assign_hours(v_te, w, q, float(P["quality_tilt"]), int(P["seed_test_day"]))
+    lam0 = dual_threshold_allocation(v_va, c_va, frac * c_va.sum()).lam
+    profile = reference_spend_profile(v_va, c_va, h_va, lam0, len(w))
+    B_day = frac * c_te.sum() / float(P["traffic_surge"])
+    pid = P["pid"]
+    runs = {s: simulate_pacing(v_te, c_te, h_te, B_day, profile, s, lam0, ctx.seed, eta=float(P["odg_eta"]),
+                               kp=float(pid["kp"]), ki=float(pid["ki"]), kd=float(pid["kd"])) for s in ("static", "odg", "pid")}
+    orc = dual_threshold_allocation(v_te, c_te, B_day, tiebreak=pt[champ].to_numpy())
+    pacing = {"budget_day": B_day, "lambda0_reference_day": lam0, "lambda_oracle": orc.lam,
+              "target_profile": profile.tolist(), "strategies": {}}
+    for s, r in runs.items():
+        ex = r.exhausted_hour
+        pacing["strategies"][s] = {"attainment": r.spend / B_day, "exhausted_hour": ex,
+                                   "hours_without_budget": (len(w) - 1 - ex) if ex is not None else 0,
+                                   "predicted_value": float((r.x * v_te).sum()), "lambda_path": r.lam_path.tolist(),
+                                   "cum_spend_share": (np.cumsum(r.spend_by_hour) / B_day).tolist(),
+                                   **realized(y, t, r.x, e_te, c_te, V)}
+    orc_spend_h = np.bincount(h_te[orc.x > 0], weights=c_te[orc.x > 0], minlength=len(w))
+    pacing["strategies"]["oracle"] = {"attainment": orc.spend / B_day, "exhausted_hour": None, "hours_without_budget": 0,
+                                      "predicted_value": float((orc.x * v_te).sum()), "lambda_path": [orc.lam] * len(w),
+                                      "cum_spend_share": (np.cumsum(orc_spend_h) / B_day).tolist(),
+                                      **realized(y, t, orc.x, e_te, c_te, V)}
+    return static, pacing
+
+
+PACING_STYLE = {"static": ("#9c9c9c", "--", "Static λ0 (reference day)"), "odg": ("#257de0", "-", "Online dual gradient"),
+                "pid": ("#f47230", "-", "PID pacing"), "oracle": ("#00b894", ":", "Hindsight oracle λ*")}
+
+
+def plot_pacing(pacing: dict, path: Path) -> None:
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4.3))
+    hrs = np.arange(len(pacing["target_profile"]))
+    axes[0].plot(hrs, np.cumsum(pacing["target_profile"]), color=INK, lw=1.2, ls=(0, (1, 1)), label="Target (reference-day spend profile)")
+    for s, (c, ls, lab) in PACING_STYLE.items():
+        st = pacing["strategies"][s]
+        axes[0].plot(hrs, st["cum_spend_share"], color=c, ls=ls, label=lab)
+        if s != "oracle":
+            axes[1].plot(hrs, st["lambda_path"], color=c, ls=ls, marker="o", ms=3, label=lab)
+    axes[1].axhline(pacing["lambda_oracle"], color=PACING_STYLE["oracle"][0], ls=":", lw=2, label="Hindsight oracle λ*")
+    axes[0].axhline(1.0, color="#ec4647", lw=1, ls="--")
+    axes[0].set(title="Cumulative spend / daily budget", xlabel="Hour of day", ylabel="Share of budget spent", ylim=(0, 1.08))
+    axes[0].legend(loc="upper left", fontsize=8)
+    axes[1].set(title="Dual price λ_h (treat if V·τ̂ > (1+λ)·c)", xlabel="Hour of day", ylabel="λ_h")
+    axes[1].legend(loc="upper left", fontsize=8)
+    names = list(PACING_STYLE)
+    inc = [pacing["strategies"][s]["incremental"] for s in names]
+    lo = [pacing["strategies"][s]["incremental_ci_low"] for s in names]
+    hi = [pacing["strategies"][s]["incremental_ci_high"] for s in names]
+    x = np.arange(len(names))
+    axes[2].bar(x, inc, color=[PACING_STYLE[s][0] for s in names], width=0.6)
+    axes[2].errorbar(x, inc, yerr=[np.subtract(inc, lo), np.subtract(hi, inc)], fmt="none", ecolor=INK, capsize=4)
+    for xi, s in zip(x, names):
+        ex = pacing["strategies"][s]["exhausted_hour"]
+        axes[2].text(xi, 0, f"budget out\n@ hour {ex}" if ex is not None and ex < len(hrs) - 1 else "", ha="center", va="bottom",
+                     fontsize=7.5, color="white")
+    axes[2].set_xticks(x, ["Static λ0", "Online dual", "PID", "Oracle λ*"])
+    axes[2].set(title="Incremental visits (e(X)-weighted, 95% CI)", ylabel="Incremental visits")
+    axes[2].grid(axis="x", visible=False)
+    save(fig, path)
+
+
+def main() -> None:
+    ctx = context_from_cli("05_budget_optimization")
+    cfg = ctx.cfg
+    tgt = cfg["target"]
+    Bc = cfg["budget"]["criteo"]
+    with track_stage("05_budget_optimization", ctx.run_meta) as info:
+        ev = load_json(ctx.artifacts / "evaluation_summary.json")
+        champ = ev[tgt]["champion"]
+        pt = pd.read_parquet(ctx.processed / f"preds_{tgt}_test.parquet")
+        pv = pd.read_parquet(ctx.processed / f"preds_{tgt}_valid.parquet")
+        y, t = pt[tgt].to_numpy().astype(float), pt["treatment"].to_numpy().astype(float)
+        e_te, e_va = pt["e_hat"].to_numpy(), pv["e_hat"].to_numpy()      # 02 中交叉拟合的 e(X)（Train 拟合）
+        rnd = np.random.default_rng(ctx.seed).random(len(y))
+        order = ["random", "response", champ]
+        scores = {"random": rnd, "response": pt["response"].to_numpy(), champ: pt[champ].to_numpy()}
+        fr = single_arm_frontier(y, t, scores, cfg["budget"]["fractions"], Bc["value_per_visit"], Bc["cost_per_user"], e=e_te)
+        fr.to_csv(ctx.artifacts / "budget_frontier_criteo.csv", index=False)
+        best = {p: fr[fr["policy"] == p].sort_values("net_value").iloc[-1][["budget_frac", "net_value", "roi", "incremental"]].to_dict()
+                for p in order}
+        frontier_json = {p: fr[fr["policy"] == p].drop(columns="policy").to_dict(orient="records") for p in order}
+        fr_u = single_arm_frontier(y, t, scores, cfg["budget"]["fractions"], Bc["value_per_visit"], Bc["cost_per_user"])
+        frontier_unweighted = {p: fr_u[fr_u["policy"] == p][["budget_frac", "incremental", "roi", "icac", "net_value"]]
+                               .to_dict(orient="records") for p in order}
+        plot_frontier(fr, order, ctx.artifacts / "budget_frontier_criteo.png", Bc["value_per_visit"], Bc["cost_per_user"])
+        with Timer() as tm_pace:
+            dual_static, pacing = run_dual_and_pacing(ctx, pt, pv, champ, e_te)
+        plot_pacing(pacing, ctx.artifacts / "online_pacing_simulation.png")
+
+        cuts, vals = calibrate_by_bins(pv[champ].to_numpy(), pv[tgt].to_numpy().astype(float),
+                                       pv["treatment"].to_numpy().astype(float), e_valid=e_va)
+        tau_cal = apply_calibration(pt[champ].to_numpy(), cuts, vals)
+        sens = criteo_sensitivity(y, t, tau_cal, Bc["value_grid"], Bc["cost_grid"], e_te)
+        sens.to_csv(ctx.artifacts / "sensitivity_criteo_value_cost.csv", index=False)
+        plot_heat(sens.pivot(index="value", columns="cost", values="gain_vs_best_blanket_per_1k"),
+                  sens.pivot(index="value", columns="cost", values="share_targeted"),
+                  ctx.artifacts / "sensitivity_criteo_value_cost.png",
+                  f"Criteo: net gain of 'treat if V·τ̂ > C' vs best blanket ({label(champ)})",
+                  "Cost per targeted user C", "Value per incremental visit V", "Net gain per 1,000 users (test)")
+
+        lp_sum, lp_tab, lp_sens, _ = run_hillstrom_lp(ctx)
+        lp_tab.to_csv(ctx.artifacts / "lp_allocation_hillstrom.csv", index=False)
+        lp_sens.to_csv(ctx.artifacts / "sensitivity_hillstrom_lp.csv", index=False)
+        arm_names = list(lp_sum["arm_costs"])
+        plot_lp(lp_tab, arm_names, ctx.artifacts / "lp_allocation_hillstrom.png")
+        plot_heat(lp_sens.pivot(index="margin", columns="cost_multiplier", values="profit_per_1k"),
+                  lp_sens.pivot(index="margin", columns="cost_multiplier", values="emailed_share"),
+                  ctx.artifacts / "sensitivity_hillstrom_lp.png",
+                  f"Hillstrom LP @ {cfg['budget']['hillstrom']['sensitivity_budget_frac']:.0%} budget: IPW net profit per 1k",
+                  "E-mail cost multiplier (× config costs)", "Gross margin on incremental spend (V)",
+                  "IPW incremental net profit per 1,000 customers", fmt="{:+.0f}")
+        result = {"champion": champ, "criteo": {
+            "estimator": "触达人群内 e(X) 加权、各臂自归一化的组间差 × 触达人数；并列得分按比例分摊；V×C 的 Valid 校准与 ATE 同样加权",
+            "assumptions": {"value_per_visit": Bc["value_per_visit"], "cost_per_user": Bc["cost_per_user"]},
+            "frontier": frontier_json, "best_budget_by_net_value": best,
+            "calibration": {"fit_on": "valid", "bin_cuts": cuts.tolist(), "calibrated_uplift": vals.tolist()},
+            "sensitivity": sens.to_dict(orient="records"),
+            "sensitivity_gain_nonnegative_share": float((sens["gain_vs_best_blanket_per_1k"] >= -1e-9).mean())},
+            "hillstrom_lp": lp_sum | {"table": lp_tab.to_dict(orient="records"), "sensitivity": lp_sens.to_dict(orient="records")},
+            "dual_and_pacing": {"assumptions": {k: v for k, v in cfg["pacing"].items()},
+                                "static_dual": dual_static, "online_pacing": pacing, "seconds": round(tm_pace.seconds, 2)}}
+        result["criteo"]["frontier_unweighted"] = frontier_unweighted
+        ctx.save(result, "budget_optimization.json")
+        info.update({"champion": champ})
+    print(fr[fr["budget_frac"].isin([0.1, 0.3, 1.0])][["policy", "budget_frac", "incremental", "roi", "icac"]].to_string(index=False))
+    print(lp_tab[lp_tab["policy"].isin(["lp", "greedy", "random_same_budget"])][["budget_frac", "policy", "predicted_objective", "ipw_incremental_profit_per_customer", "se"]].to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()

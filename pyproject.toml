@@ -1,0 +1,10 @@
+[project]
+name = "upliftopt-e2e"
+version = "0.1.0"
+description = "因果增益建模与预算优化的智能营销决策系统（Criteo Uplift v2.1 + Hillstrom）"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning", "ignore::FutureWarning"]
