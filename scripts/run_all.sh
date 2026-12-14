@@ -11,3 +11,5 @@ for s in 01_rct_audit_and_split 02_baseline_vs_uplift 02b_select_and_freeze 03_e
   echo "=== $s"; "$PY" "experiments/$s.py" "$@"
 done
 "$PY" scripts/build_report.py "$@"
+"$PY" scripts/write_manifest.py "$@"
+"$PY" scripts/check_artifacts.py "$@"

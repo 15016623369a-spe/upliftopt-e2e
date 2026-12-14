@@ -114,6 +114,9 @@ class DragonNet:
         td = torch.from_numpy(np.asarray(t, dtype=np.float32)).to(self.device)
         yd = torch.from_numpy(np.asarray(y, dtype=np.float32)).to(self.device)
         Xv = self.prep.transform(X_val)
+        crit = str(p.get("early_stopping", "loss"))          # loss：Model Valid 上的训练目标；qini：旧口径（与冠军选择共用指标，会偏乐观）
+        if crit not in ("loss", "qini"):
+            raise ValueError(f"未知早停口径 {crit}")
         self.net = DragonNetModule(X.shape[1], int(p["hidden"]), int(p["head_hidden"]), float(p["dropout"])).to(self.device)
         bs, n = int(p["batch_size"]), len(y)
         steps = max(1, int(np.ceil(n / bs)))
@@ -139,24 +142,42 @@ class DragonNet:
                 for k, v in parts.items():
                     agg[k] += v
             vq = compute_qini_coefficient(y_val, t_val, self._tau(Xv))
-            history.append({"epoch": epoch, "valid_qini": vq, "seconds": round(time.perf_counter() - te, 2),
+            vl = self._valid_loss(Xv, t_val, y_val, clip)
+            history.append({"epoch": epoch, "valid_qini": vq, "valid_loss": vl, "seconds": round(time.perf_counter() - te, 2),
                             **{k: v / steps for k, v in agg.items()}, "epsilon": float(self.net.epsilon.detach())})
-            if vq > best:
-                best, best_state, bad = vq, copy.deepcopy(self.net.state_dict()), 0
+            score = -vl if crit == "loss" else vq
+            if score > best:
+                best, best_state, bad = score, copy.deepcopy(self.net.state_dict()), 0
             else:
                 bad += 1
                 if bad >= int(p["patience"]):
                     break
         self.net.load_state_dict(best_state)
-        self.info = {"device": str(self.device), "n_train": n, "epochs_run": len(history),
-                     "best_epoch": int(max(history, key=lambda h: h["valid_qini"])["epoch"]),
-                     "best_valid_qini": float(best), "train_seconds": round(time.perf_counter() - t0, 2),
+        key = (lambda h: -h["valid_loss"]) if crit == "loss" else (lambda h: h["valid_qini"])
+        best_h = max(history, key=key)
+        self.info = {"device": str(self.device), "n_train": n, "epochs_run": len(history), "early_stopping": f"model_valid_{crit}",
+                     "best_epoch": int(best_h["epoch"]), "best_valid_qini": float(best_h["valid_qini"]),
+                     "best_valid_loss": float(best_h["valid_loss"]), "train_seconds": round(time.perf_counter() - t0, 2),
                      "peak_rss_gb": round(peak_rss_gb(), 3), "history": history,
                      "n_parameters": int(sum(q.numel() for q in self.net.parameters())),
                      "params": {k: (list(v) if isinstance(v, tuple) else v) for k, v in p.items()},
                      "preprocessing": "Train 上拟合分位截断 + 标准化，Valid/Test 只 transform"}
         self.seconds = self.info["train_seconds"]
         return self
+
+    @torch.no_grad()
+    def _valid_loss(self, Xp: np.ndarray, t: np.ndarray, y: np.ndarray, clip, batch: int = 262144) -> float:
+        """验证集上的训练目标（关闭 dropout），按样本数加权平均。"""
+        self.net.eval()
+        p, tot, n = self.p, 0.0, len(y)
+        for i in range(0, n, batch):
+            sl = slice(i, i + batch)
+            q0, q1, el = self.net(torch.from_numpy(Xp[sl]).to(self.device))
+            loss, _ = dragonnet_loss(torch.from_numpy(np.asarray(y[sl], dtype=np.float32)).to(self.device),
+                                     torch.from_numpy(np.asarray(t[sl], dtype=np.float32)).to(self.device), q0, q1, el,
+                                     self.net.epsilon, float(p["alpha"]), float(p["beta"]), clip)
+            tot += float(loss) * len(y[sl])
+        return tot / n
 
     # ------------------------------------------------------------ 推理
     @torch.no_grad()

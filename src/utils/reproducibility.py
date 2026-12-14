@@ -73,7 +73,7 @@ def hardware_info() -> dict[str, Any]:
     except ImportError:  # pragma: no cover
         pass
     versions = {}
-    for mod in ("numpy", "pandas", "scipy", "sklearn", "lightgbm", "econml", "pyarrow"):
+    for mod in ("numpy", "pandas", "scipy", "sklearn", "lightgbm", "econml", "pyarrow", "torch"):
         try:
             versions[mod] = __import__(mod).__version__
         except Exception:  # pragma: no cover

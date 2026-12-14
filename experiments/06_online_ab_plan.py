@@ -25,14 +25,14 @@ import numpy as np
 import pandas as pd
 
 from src.data.loader import load_split
-from src.experiment.ab_design import (cuped_simulation, cuped_summary, experiment_days, ht_constant_policy_value,
-                                      mde_for_n, policy_value_hajek, sample_size_two_proportions, topk_policy,
-                                      weighted_uplift)
+from src.experiment.ab_design import (cuped_simulation, cuped_summary, ht_constant_policy_value, mde_for_n,
+                                      obf_boundaries, plan_sample_size, policy_value_hajek, ramp_schedule,
+                                      sample_size_two_proportions, topk_policy, weighted_uplift)
 from src.metrics.uplift_metrics import compute_uplift_at_k
 from src.policy.evaluation import load_scored
 from src.policy.registry import require_frozen
 from src.utils.config import context_from_cli
-from src.utils.plotting import MUTED, label, plt, save
+from src.utils.plotting import label, plt, save
 from src.utils.reproducibility import load_json, track_stage
 
 # V(π) - V(none) 与 P(π)·τ_w(π)（及 05 前沿）的允许差：两边只差一个零均值的有限样本平衡项，量级随样本缩小而变大，
@@ -95,7 +95,7 @@ def estimator_check(y, t, e, scores: dict, frac: float, p_treat: float, v_none: 
 def main() -> None:
     ctx = context_from_cli("06_online_ab_plan")
     cfg = ctx.cfg
-    tgt, F, ab = cfg["target"], cfg["columns"]["features"], cfg["ab"]
+    tgt, ab = cfg["target"], cfg["ab"]
     with track_stage("06_online_ab_plan", ctx.run_meta) as info:
         D = require_frozen(ctx)["decisions"]
         ev = load_json(ctx.artifacts / "evaluation_summary.json")
@@ -173,90 +173,109 @@ def main() -> None:
             if not np.array_equal(test["row_id"].to_numpy(), pt["row_id"].to_numpy()):
                 raise RuntimeError("Test 特征与预测文件的行标识不一致")
             x_cov = test[best_cov.removeprefix("single_feature_")].to_numpy(float)
-        covs = {best_cov: x_cov}
         cuped = {best_cov: cuped_summary(y, x_cov)}
         red = float(D["cupac"]["planned_variance_reduction"])
-        for r in scan:
-            n = r["n_per_group_for_expected"]
-            r["n_per_group_for_expected_cuped"] = int(np.ceil(n * (1 - red))) if n else None
-            r["days_for_expected"] = experiment_days(n, 2, ab["daily_eligible_users"], ab["traffic_share_per_arm"]) if n else None
-            r["days_for_expected_cuped"] = (experiment_days(r["n_per_group_for_expected_cuped"], 2, ab["daily_eligible_users"],
-                                                            ab["traffic_share_per_arm"]) if n else None)
-
-        rows = []
+        # ---------------- 实验规划（V2）：从业务最小有意义效果倒推；规划基准取 Policy Valid，Test 只报告实际表现
         alpha, power = ab["alpha"], ab["power"]
-        targets = [(f"+{int(m * 100)}%", m) for m in ab["mde_rel"]]
-        if diff["relative"] > 0:                         # 冻结预算下的离线点估计，只作敏感性场景
-            targets.append(("offline_primary", diff["relative"]))
-        for name, rel in targets:
-            n = sample_size_two_proportions(pA, pA * (1 + rel), alpha, power)
-            n_c = int(np.ceil(n * (1 - red)))
-            rows.append({"scenario": name, "mde_relative": rel, "p_baseline": pA, "p_treatment": pA * (1 + rel),
-                         "n_per_group": n, "n_per_group_cuped": n_c, "sample_saving": 1 - n_c / n,
-                         "days": experiment_days(n, 2, ab["daily_eligible_users"], ab["traffic_share_per_arm"]),
-                         "days_cuped": experiment_days(n_c, 2, ab["daily_eligible_users"], ab["traffic_share_per_arm"])})
+        daily, share = float(ab["daily_eligible_users"]), float(ab["traffic_share_per_arm"])
+        pvp = load_scored(ctx, tgt, "policy_valid")
+        p_plan = policy_value_hajek(pvp[tgt].to_numpy(float), pvp["treatment"].to_numpy(float),
+                                    topk_policy(pvp[D["baseline"]].to_numpy(), B), pvp["e_hat"].to_numpy())["value"]
+        var_scen = {"none": 0.0, "conservative": red * float(ab["conservative_cuped_factor"]), "validation": red}
+        mw = float(ab["min_worthwhile_rel"])
+        mdes = [("min_worthwhile", mw), ("half_min_worthwhile", mw / 2)] + [(f"+{m * 100:g}%", float(m)) for m in ab["mde_rel"]]
+        if diff["relative"] > 0:                         # 冻结预算下的离线点估计，只作敏感性场景，不当作必然能检出的真值
+            mdes.append(("offline_primary_sensitivity", diff["relative"]))
+        rows = []
+        for name, rel in mdes:
+            for vs, rr in var_scen.items():
+                pl = plan_sample_size(p_plan, rel, alpha, power, rr, daily, share)
+                rows.append({"scenario": name, "variance_scenario": vs, "p_baseline": p_plan, **pl,
+                             "recommended_days": max(pl.get("days", 0), int(ab["min_days"])) if pl["status"] == "ok" else None})
         ss = pd.DataFrame(rows)
-        ss["recommended_days"] = np.maximum(np.ceil(ss["days"]), ab["min_days"]).astype(int)
-        ss["recommended_days_cuped"] = np.maximum(np.ceil(ss["days_cuped"]), ab["min_days"]).astype(int)
         ss.to_csv(ctx.artifacts / "ab_sample_size.csv", index=False)
+        for r in scan:                                   # 探索性扫描：只在差值为正时给出检出所需样本，标注为探索
+            pl0 = plan_sample_size(r["p_response_policy"], r["relative"], alpha, power, 0.0, daily, share)
+            pl1 = plan_sample_size(r["p_response_policy"], r["relative"], alpha, power, red, daily, share)
+            ok = pl0["status"] == "ok"
+            r |= {"n_per_group_for_expected": pl0["n_per_group"] if ok else None, "n_per_group_for_expected_cuped": pl1["n_per_group"] if ok else None,
+                  "days_for_expected": pl0["days"] if ok else None, "days_for_expected_cuped": pl1["days"] if ok else None}
+        main = next(r for r in rows if r["scenario"] == "min_worthwhile" and r["variance_scenario"] == "validation")
+        seq = obf_boundaries(int(ab["interim_looks"]), alpha, power, seed=ctx.seed)
+        n_seq = int(np.ceil(main["n_per_group"] * seq["max_sample_inflation"]))
+        ramp = ramp_schedule(n_seq, daily, float(ab["holdout_share"]), list(ab["ramp_plan"]), int(ab["ramp_stage_min_days"]))
 
-        n10 = int(ss.loc[ss["scenario"] == "+10%", "n_per_group"].iloc[0])
-        n_sim = int(min(n10, len(y) // 4))
-        sim = cuped_simulation(y, covs[best_cov], int(ab["cuped_sims"]), n_sim, effect_abs=0.10 * y.mean(), seed=ctx.seed)
+        # 仿真：A/A、目标 MDE、半个 MDE；用规划的每组样本量（受 Test 规模限制时如实记录缩小后的规模）
+        n_sim = int(min(main["n_per_group"], len(y) // 4))
+        sims = {k: cuped_simulation(y, x_cov, int(ab["cuped_sims"]), n_sim, effect_abs=p_plan * rel, seed=ctx.seed + j)
+                for j, (k, rel) in enumerate((("target_mde", mw), ("half_mde", mw / 2)))}
+        sims["scale"] = {"planned_n_per_group": main["n_per_group"], "simulated_n_per_group": n_sim,
+                         "capped_by_test_size": n_sim < main["n_per_group"], "outcome_pool": "Test 的真实 visit（无处理效应注入时即 A/A）"}
 
-        gate = {"min_days": ab["min_days"],
+        gate = {"min_days": ab["min_days"], "observation_window_days": ab["observation_window_days"],
+                "primary_metric": "每位合格用户在统一观察窗内是否访问（分母含两组策略下未被触达的用户）",
                 "randomization_unit": "user_id（登录用户；未登录用 device_id 并在报告中单列）",
                 "bucketing": "hash(user_id, experiment_salt) mod 1000 → 分桶；营销层与推荐/排序层正交分层，同层互斥",
-                "arms": {"A_control_policy": "响应模型前 B% 触达（现网基线）", "B_treatment_policy": f"{label(champ)} 前 B% 触达",
-                         "holdout": "全局 5% 长期不触达对照（衡量两种策略的绝对增量与长期效应）"},
+                "arms": {"A_control_policy": f"响应模型前 {B:.0%} 触达（现网基线）", "B_treatment_policy": f"{label(champ)} 前 {B:.0%} 触达（冻结策略）",
+                         "holdout": f"全局 {ab['holdout_share']:.0%} 长期不触达对照（先于分组扣除，衡量两种策略的绝对增量与长期效应）"},
+                "allocation_fields": {"per_group_share_fixed_plan": share, "within_group_targeting_share": B, "global_holdout_share": ab["holdout_share"]},
                 "budget_frac": B, "srm_check": {"test": "卡方拟合优度（每日 + 累计）", "alarm_p_value": ab["srm_p_threshold"],
                                                 "action": f"p < {ab['srm_p_threshold']} 时立即暂停放量并排查分流 / 日志"},
-                "ramp_plan": ab["ramp_plan"], "ramp_rule": "每档至少 1 个完整周（覆盖周内效应），护栏指标无显著恶化才放量",
-                "guardrails": ab["guardrails"],
+                "ramp_plan": ab["ramp_plan"], "ramp_definition": ramp["definition"],
+                "ramp_rule": f"每档至少 {ab['ramp_stage_min_days']} 天（覆盖周内效应），护栏满足非劣界才放量",
+                "guardrails": ab["guardrails"], "guardrail_noninferiority_rel": ab["guardrail_noninferiority_rel"],
+                "guardrail_rule": f"护栏的相对恶化的 95% 置信上界须低于 {ab['guardrail_noninferiority_rel']:.0%}；“未显著恶化”不等于满足安全裕度",
                 "contamination_control": ["同一用户在实验期内锁定分组（sticky assignment）",
                                           "排除同期其他营销实验的用户或做正交分层",
                                           "按用户而非曝光随机化，避免同人跨组"],
-                "decision_rule": "主指标（人均访问 / 转化）双侧 α=0.05 显著为正且护栏无显著恶化 → 全量；否则回滚",
-                "peeking": "固定样本量，不中途看 p 值停止；如需中期分析用 O'Brien-Fleming α 消耗"}
+                "decision_rule": "主指标在最终分析（或越过 O'Brien-Fleming 边界的中期分析）显著为正且护栏满足非劣界 → 全量；否则回滚",
+                "stop_rules": ["SRM 报警", "任一护栏越过非劣界", "中期分析越过无效边界或有害方向的边界"],
+                "rollback": "停止 B 组投放、恢复 A 策略；数据、日志与冻结策略文件保留以便复盘",
+                "peeking": f"预定 {seq['n_looks']} 次分析（等信息间隔）的 O'Brien-Fleming 边界 {[round(z, 3) for z in seq['z_boundaries']]}，"
+                           f"最大样本量需放大 {seq['max_sample_inflation']:.3f} 倍；不按 p 值随意停止"}
         result = {"champion": champ, "policy_values_ipw": values, "uplift_vs_response_policy": diff,
                   "primary_result": primary, "exploratory_results": scan,
                   "policy_value_estimator": "e(X) 加权自归一化 Hájek（交叉拟合 e_hat）；并列得分按比例分摊；SE 为线性化配对",
                   "estimator_check": check,
                   "mde_for_test_size": {"n_per_group": len(y) // 2, "mde_abs": mde_for_n(pA, len(y) // 2, alpha, power),
                                         "mde_relative": mde_for_n(pA, len(y) // 2, alpha, power) / pA},
+                  "planning": {"p_baseline_policy_valid": p_plan, "p_baseline_test": pA, "min_worthwhile_rel": mw,
+                               "min_worthwhile_note": "业务假设：低于该相对提升不足以覆盖触达与实施成本，需业务方确认",
+                               "variance_scenarios": var_scen, "main": main, "sequential": seq,
+                               "n_per_group_with_sequential": n_seq, "ramp_schedule": ramp,
+                               "duration_note": "未计入爬坡外的结果回收窗口、用户重复进入或节假日流量变化；按日样本假设每日合格用户互不重复"},
                   "sample_size": ss.to_dict(orient="records"),
                   "cuped": {"covariates": cuped, "chosen": best_cov, "chosen_on": "policy_valid",
                             "planned_variance_reduction": red, "test_variance_reduction": cuped[best_cov]["variance_reduction"],
                             "policy_valid_candidates": D["cupac"]["candidates"],
-                            "simulation": sim, "note": "协变量只依赖处理前特征 f0–f11，不受处理影响，满足 CUPED 前提"},
-                  "gate": gate, "assumptions": {k: ab[k] for k in ("alpha", "power", "daily_eligible_users", "traffic_share_per_arm")}}
+                            "simulations": sims, "note": "协变量只依赖处理前特征 f0–f11，不受处理影响，满足 CUPED 前提"},
+                  "gate": gate, "assumptions": {k: ab[k] for k in ("alpha", "power", "daily_eligible_users", "traffic_share_per_arm",
+                                                                   "holdout_share", "observation_window_days")}}
         ctx.save(result, "ab_plan.json")
 
-        fig, axes = plt.subplots(1, 2, figsize=(11, 4))
-        s2 = ss[ss["scenario"].str.startswith("+")]
-        x = np.arange(len(s2))
-        w = 0.36
-        for ax, (c0, c1, ttl, yl) in zip(axes, [("n_per_group", "n_per_group_cuped", "Sample size per group", "Users per group"),
-                                                 ("days", "days_cuped", "Days to reach sample size", "Days")]):
-            ax.bar(x - w / 2 - 0.01, s2[c0], width=w, color="#84b9f3", label="Plain t-test")
-            ax.bar(x + w / 2 + 0.01, s2[c1], width=w, color="#1757ac", label=f"CUPED ({best_cov})")
-            for xi, v0, v1 in zip(x, s2[c0], s2[c1]):
-                ax.text(xi - w / 2, v0, f"{v0:,.0f}" if c0 == "n_per_group" else f"{v0:.1f}", ha="center", va="bottom", fontsize=8)
-                ax.text(xi + w / 2, v1, f"{v1:,.0f}" if c0 == "n_per_group" else f"{v1:.1f}", ha="center", va="bottom", fontsize=8)
-            ax.set_xticks(x, [f"MDE {s}" for s in s2["scenario"]])
-            ax.set(title=ttl, ylabel=yl)
+        fig, axes = plt.subplots(1, 2, figsize=(12, 4.2))
+        okr = ss[ss["status"] == "ok"]
+        scen_order = list(dict.fromkeys(okr["scenario"]))
+        x = np.arange(len(scen_order))
+        wbar = 0.26
+        colors = {"none": "#84b9f3", "conservative": "#4f95e8", "validation": "#1757ac"}
+        for k, vs in enumerate(var_scen):
+            d = okr[okr["variance_scenario"] == vs].set_index("scenario").reindex(scen_order)
+            for ax, col in zip(axes, ("n_per_group", "days")):
+                ax.bar(x + (k - 1) * wbar, d[col], width=wbar, color=colors[vs],
+                       label={"none": "No variance reduction", "conservative": "Conservative CUPAC", "validation": "CUPAC (policy-valid estimate)"}[vs])
+        for ax, ttl, yl in zip(axes, ("Sample size per group", "Whole days at fixed allocation"), ("Users per group", "Days")):
+            ax.set_xticks(x, [s.replace("_", "\n") for s in scen_order], fontsize=7.5)
+            ax.set(title=ttl, ylabel=yl, yscale="log")
             ax.grid(axis="x", visible=False)
-        axes[0].legend(loc="upper right")
+        axes[0].legend(loc="upper right", fontsize=8)
         axes[1].axhline(ab["min_days"], color="#ec4647", ls="--", lw=1.2)
-        axes[1].text(len(s2) - 0.5, ab["min_days"], f" {ab['min_days']}-day floor (full weeks)", ha="right", va="bottom", fontsize=8, color=MUTED)
-        fig.suptitle(f"A/B sizing: α={alpha}, power={power}, baseline visit rate {pA:.2%}; "
-                     f"{ab['daily_eligible_users']:,} eligible users/day, {ab['traffic_share_per_arm']:.0%} per arm",
-                     x=0.01, ha="left", fontsize=10.5)
+        fig.suptitle(f"A/B planning from minimum worthwhile effect: α={alpha}, power={power}, policy-valid baseline {p_plan:.2%}; "
+                     f"{int(daily):,} eligible users/day, {share:.0%} per arm", x=0.01, ha="left", fontsize=10)
         save(fig, ctx.artifacts / "ab_sample_size_cuped.png")
         info.update({"champion": champ, "cuped_reduction": red})
     print(f"p_A={pA:.5f} p_B={values['uplift_topB']['rate']:.5f} rel={diff['relative']:.4f}±{diff['se'] / pA:.4f}")
-    print(ss[["scenario", "n_per_group", "n_per_group_cuped", "days", "days_cuped"]].to_string(index=False))
-    print({k: round(v["variance_reduction"], 4) for k, v in cuped.items()}, "sim:", {k: round(v, 4) for k, v in sim.items() if isinstance(v, float)})
+    print(ss[["scenario", "variance_scenario", "status", "n_per_group", "days"]].to_string(index=False))
 
 
 if __name__ == "__main__":

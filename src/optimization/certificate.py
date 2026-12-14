@@ -133,8 +133,10 @@ def brute_force_optimum(v, c, budget: float) -> tuple[float, np.ndarray]:
     return float(obj[k]), masks[k]
 
 
-def milp_optimum(v, c, budget: float, time_limit: float = 120.0) -> dict[str, Any]:
-    """HiGHS 混合整数规划（scipy.optimize.milp）求精确最优，只用于中等规模基准；只考虑净收益为正的用户。"""
+def milp_optimum(v, c, budget: float, time_limit: float = 120.0, mip_rel_gap: float = 1e-9) -> dict[str, Any]:
+    """HiGHS 混合整数规划（scipy.optimize.milp）作中等规模基准；只考虑净收益为正的用户。
+    HiGHS 默认在相对 MIP gap 1e-4 处停止，其可行解可能比启发式解还差，因此把 gap 收紧并同时返回 MIP 对偶界：
+    OPT ≤ mip_dual_bound，启发式可行解 ≤ OPT。"""
     from scipy.optimize import Bounds, LinearConstraint, milp
 
     v, c = _check(v, c)
@@ -143,7 +145,8 @@ def milp_optimum(v, c, budget: float, time_limit: float = 120.0) -> dict[str, An
     if pos.size == 0:
         return {"status": "no_positive_opportunity", "objective": 0.0, "seconds": 0.0, "x": np.zeros(len(v))}
     res = milp(-(v[pos] - c[pos]), constraints=LinearConstraint(c[pos][None, :], -np.inf, budget),
-               integrality=np.ones(pos.size), bounds=Bounds(0, 1), options={"time_limit": time_limit, "disp": False})
+               integrality=np.ones(pos.size), bounds=Bounds(0, 1),
+               options={"time_limit": time_limit, "disp": False, "mip_rel_gap": mip_rel_gap})
     x = np.zeros(len(v))
     if res.x is not None:
         x[pos] = np.round(res.x)

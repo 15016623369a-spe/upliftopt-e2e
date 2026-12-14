@@ -1,5 +1,5 @@
 """阶段 2：传统响应基线 + 6 类 Uplift 方法（S / T / X / DR + IPW-TO / Causal Forest）+ PyTorch DragonNet
-在同一份 Train 上训练。树模型底层统一为在 Model Valid 上调优的 LightGBM（控制变量）；DragonNet 按 Model Valid Qini 早停。
+在同一份 Train 上训练。树模型底层统一为在 Model Valid 上调优的 LightGBM（控制变量）；DragonNet 按 Model Valid 上的训练损失早停（不用 Qini，避免与冠军选择共用指标）。
 Policy Valid 与 Test 不参与任何拟合、调参或早停。
 
 落盘（V2）：
@@ -221,7 +221,7 @@ def main() -> None:
     train = load_split(ctx, "criteo", "train")
     scored = {s: load_split(ctx, "criteo", s) for s in SCORED_SPLITS}
     out: dict = {k: v for k, v in prev_all.items() if k != "_meta"} if only else {}
-    out |= {"model_order": MODEL_ORDER, "base_learner": "树模型为 LightGBM（统一底座，Model Valid 早停）；DragonNet 为 PyTorch（Model Valid Qini 早停）"}
+    out |= {"model_order": MODEL_ORDER, "base_learner": "树模型为 LightGBM（统一底座，Model Valid 早停）；DragonNet 为 PyTorch（Model Valid 损失早停）"}
     stage = "02_baseline_vs_uplift" if only is None else f"02_baseline_vs_uplift[{','.join(sorted(only))}]"
     with track_stage(stage, ctx.run_meta) as info:
         for tgt, cf, scal in ((cfg["target"], True, True), (cfg["secondary_target"], bool(ctx.mcfg["secondary_cf"]), False)):

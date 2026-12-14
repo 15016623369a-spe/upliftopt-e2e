@@ -1,0 +1,35 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test-and-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash -el {0}
+    env:
+      OMP_WAIT_POLICY: PASSIVE
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: environment.yml
+          cache-environment: true
+      - name: Dependency check
+        run: |
+          python -c "import numpy, pandas, scipy, sklearn, lightgbm, econml, torch, pyarrow; print('deps ok')"
+          python - <<'PY'
+          from src.utils.reproducibility import hardware_info
+          import json; print(json.dumps(hardware_info()["packages"], indent=1))
+          PY
+      - name: Unit tests
+        run: python -m pytest -q
+      - name: Synthetic smoke pipeline (no raw data in CI)
+        run: bash scripts/run_all.sh --smoke
+      - name: Artifact and report consistency
+        run: python scripts/check_artifacts.py --smoke    # run_id 一致、合成数据标记与报告开头的合成数据声明

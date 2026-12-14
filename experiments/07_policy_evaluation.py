@@ -30,7 +30,7 @@ from src.experiment.ab_design import policy_value_hajek, topk_policy
 from src.policy.evaluation import load_scored
 from src.policy.registry import require_frozen
 from src.utils.config import context_from_cli
-from src.utils.plotting import INK, MUTED, plt, save
+from src.utils.plotting import MUTED, plt, save
 from src.utils.reproducibility import Timer, track_stage
 
 ESTIMATORS = ("dm", "hajek", "dr")

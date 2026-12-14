@@ -15,6 +15,7 @@ import pandas as pd
 
 from src.data.synthetic import make_synthetic_criteo, make_synthetic_hillstrom
 from src.utils.config import ROOT, RunContext, raw_path
+from src.utils.reproducibility import load_json, save_json
 
 FLAG_COLS = ["treatment", "conversion", "visit", "exposure"]
 
@@ -49,20 +50,65 @@ def _criteo_cache(ctx: RunContext) -> Path:
     return ROOT / "data" / "processed" / ctx.cfg["data"]["criteo"]["cache_file"]
 
 
-def build_criteo_cache(ctx: RunContext) -> Path:
-    """原始 csv.gz → 全量 Parquet 缓存（仅首次执行）。"""
+CACHE_FORMAT_VERSION = 2          # 预处理逻辑（列选择、dtype）变化时递增，旧缓存自动失效
+
+
+def manifest_path(cache: Path) -> Path:
+    return cache.with_suffix(".manifest.json")
+
+
+def _expected_schema(feats: list[str]) -> dict[str, str]:
+    return {c: "float32" for c in feats} | {c: "int8" for c in FLAG_COLS}
+
+
+def build_cache(raw: Path, cache: Path, feats: list[str], expected_sha256: str | None) -> Path:
+    """原始 csv(.gz) → Parquet 缓存，并写来源清单（原始文件 SHA256、大小、预处理版本、列顺序与类型、行数）。"""
     import pyarrow as pa
     import pyarrow.csv as pcsv
     import pyarrow.parquet as pq
 
-    cache = _criteo_cache(ctx)
-    if cache.exists():
-        return cache
-    feats = ctx.cfg["columns"]["features"]
-    types = {c: pa.float32() for c in feats} | {c: pa.int8() for c in FLAG_COLS}
-    table = pcsv.read_csv(raw_path(ctx.cfg, "criteo"), convert_options=pcsv.ConvertOptions(column_types=types))
+    raw_sha = sha256_of(raw)
+    if expected_sha256 and raw_sha != expected_sha256:
+        raise ValueError(f"{raw.name} 的 SHA256 {raw_sha[:12]}… 与配置中的 {expected_sha256[:12]}… 不一致，拒绝使用")
+    schema = _expected_schema(feats)
+    types = {c: (pa.float32() if t == "float32" else pa.int8()) for c, t in schema.items()}
+    table = pcsv.read_csv(raw, convert_options=pcsv.ConvertOptions(column_types=types)).select(list(schema))
     cache.parent.mkdir(parents=True, exist_ok=True)
-    pq.write_table(table.select(feats + FLAG_COLS), cache, compression="zstd")
+    pq.write_table(table, cache, compression="zstd")
+    st = raw.stat()
+    save_json({"raw_file": raw.name, "raw_sha256": raw_sha, "raw_size": st.st_size, "raw_mtime_ns": st.st_mtime_ns,
+               "format_version": CACHE_FORMAT_VERSION, "columns": list(schema), "dtypes": schema, "n_rows": table.num_rows,
+               "cache_sha256": sha256_of(cache)}, manifest_path(cache))
+    return cache
+
+
+def cache_is_valid(raw: Path, cache: Path, feats: list[str]) -> tuple[bool, str]:
+    """缓存只有在来源清单存在、预处理版本与列定义一致、原始文件未变（大小与修改时间相同，否则重算哈希）、
+    缓存文件本身未被改动时才能复用。"""
+    mp = manifest_path(cache)
+    if not cache.exists():
+        return False, "缓存不存在"
+    if not mp.exists():
+        return False, "缓存缺少来源清单"
+    m = load_json(mp)
+    if m.get("format_version") != CACHE_FORMAT_VERSION or m.get("dtypes") != _expected_schema(feats):
+        return False, "预处理版本或列定义已变化"
+    st = raw.stat()
+    if (st.st_size, st.st_mtime_ns) != (m["raw_size"], m["raw_mtime_ns"]) and sha256_of(raw) != m["raw_sha256"]:
+        return False, "原始文件已变化"
+    if sha256_of(cache) != m.get("cache_sha256"):
+        return False, "缓存文件与清单记录的哈希不一致"
+    return True, "ok"
+
+
+def build_criteo_cache(ctx: RunContext) -> Path:
+    """校验来源清单后复用缓存；清单缺失或来源变化时停止复用并从原始文件重建。"""
+    cache, raw = _criteo_cache(ctx), raw_path(ctx.cfg, "criteo")
+    feats = ctx.cfg["columns"]["features"]
+    ok, why = cache_is_valid(raw, cache, feats)
+    if not ok:
+        print(f"[cache] 不复用 {cache.name}：{why}，从原始文件重建", flush=True)
+        build_cache(raw, cache, feats, ctx.cfg["data"]["criteo"].get("sha256"))
     return cache
 
 
@@ -75,10 +121,13 @@ def load_criteo(ctx: RunContext) -> tuple[pd.DataFrame, dict]:
         df.insert(0, "row_id", np.arange(len(df), dtype=np.int64))
         return df, {"source": "synthetic", "data_version": f"synthetic-seed{ctx.seed}", "n_population": len(df),
                     "n_loaded": len(df), "sampling_ratio": 1.0}
-    df = pd.read_parquet(build_criteo_cache(ctx))
+    cache = build_criteo_cache(ctx)
+    df = pd.read_parquet(cache)
     df.insert(0, "row_id", np.arange(len(df), dtype=np.int64))      # 原始行序号，在任何抽样 / 切分之前生成
     n_pop = len(df)
+    prov = load_json(manifest_path(cache))
     meta = {"source": "real", "raw_file": cfg["data"]["criteo"]["raw_file"], "n_population": n_pop,
+            "raw_sha256": prov["raw_sha256"], "cache_manifest": {k: prov[k] for k in ("format_version", "n_rows", "cache_sha256")},
             "data_version": f"criteo-uplift-v2.1:{cfg['data']['criteo']['sha256'][:12]}"}
     if n_rows is None:
         if n_pop != cfg["data"]["criteo"]["expected_rows"]:
@@ -116,8 +165,10 @@ def load_hillstrom(ctx: RunContext) -> tuple[pd.DataFrame, list[str], dict]:
     """返回 (数据, 处理前特征列, 元信息)。arm: 0=No E-Mail, 1=Mens, 2=Womens。"""
     if ctx.sources["hillstrom"] == "synthetic":
         raw = make_synthetic_hillstrom(seed=ctx.seed)
+        sha = None
     else:
         raw = pd.read_csv(raw_path(ctx.cfg, "hillstrom"))
+        sha = sha256_of(raw_path(ctx.cfg, "hillstrom"))
     arms = ctx.cfg["data"]["hillstrom"]["arms"]
     df = pd.DataFrame({
         "recency": raw["recency"].astype(float),
@@ -138,4 +189,4 @@ def load_hillstrom(ctx: RunContext) -> tuple[pd.DataFrame, list[str], dict]:
     df["spend"] = raw["spend"].astype(float)
     if df["arm"].isna().any() or df["history_segment"].isna().any():
         raise ValueError("Hillstrom 存在无法识别的 segment / history_segment 取值")
-    return df, features, {"source": ctx.sources["hillstrom"], "n_rows": len(df)}
+    return df, features, {"source": ctx.sources["hillstrom"], "n_rows": len(df), "raw_sha256": sha}

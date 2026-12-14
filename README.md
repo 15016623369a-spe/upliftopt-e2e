@@ -47,8 +47,11 @@ bash scripts/run_all.sh --smoke
 
 ```bash
 bash scripts/run_all.sh --dev
+python experiments/08_robustness.py --dev
 bash scripts/run_all.sh --full
 ```
+
+`run_all.sh` 依次运行 01 → 02 → 02b（验证集决策并冻结）→ 03–07 → 报告 → 运行清单 → 产物一致性门禁，任一步失败立即停止。`08_robustness.py` 是稳定性附录，默认只在 `--dev` 上运行。
 
 每个脚本自行定位项目根目录，无需设置 `PYTHONPATH`。依赖的实际版本见 [requirements.txt](requirements.txt)。
 只想补训练 DragonNet、复用其余模型已落盘的预测分时：`python experiments/02_baseline_vs_uplift.py --full --models dragonnet`。
@@ -61,7 +64,7 @@ bash scripts/run_all.sh --full
 | `--dev` | 100 万 | 500 | 20 万 | ≤ 20 轮，批 8,192 | `artifacts/dev/` | 仅真实数据 |
 | `--full` | 全量 13,979,592 | 500 | 100 万（分层子抽样，耗时如实记录） | ≤ 20 轮，批 8,192 | `artifacts/`、`reports/` | 仅真实数据，核对官方行数与可用内存 |
 
-每阶段耗时、峰值内存、硬件与包版本写入 `run_meta.json`。正式报告只由 `--full` 的真实数据产物生成；smoke / dev 生成 `artifacts/<mode>/report_preview.md` 预览。
+每阶段耗时、峰值内存、硬件与包版本写入 `run_meta.json`；`manifest.json` 记录数据来源、代码版本、环境、冻结策略与全部产物的指纹。正式报告只由 `--full` 的真实数据产物生成；smoke / dev 生成 `artifacts/<mode>/report_preview.md` 预览，合成数据生成的预览开头有明确标注。V1 报告（策略冻结之前）保留在 [reports/archive/](reports/archive/causal_uplift_report_v1.md) 作对照。
 
 ## 流程
 
@@ -71,10 +74,11 @@ bash scripts/run_all.sh --full
 | `02_baseline_vs_uplift.py` | Model Valid 调参与早停的 LightGBM 底座；5 折交叉拟合 μ0/μ1/e（随预测分一起落盘，预测文件不含标签）；Response、S、T、X、DR、IPW-TO、Causal Forest、DragonNet；conversion 消融；Hillstrom 每臂 X-Learner；`--models` 增量训练（按 row_id 与特征指纹校验对齐） | `model_training.json` |
 | `02b_select_and_freeze.py` | 只读验证集：Model Valid 选冠军；Policy Valid 定预算（fixed 模式取配置）、CUPAC 协变量、Hillstrom 参照臂、校准与画像阈值；写入决策哈希与 data / splits / config / model / code 指纹 | `policy/<run_id>/frozen_policy.json`、`selection_log.csv` |
 | `03_evaluation_and_bootstrap.py` | 校验冻结策略后读取 Test； Qini / AUUC（排序口径）与 e(X) 加权的 Uplift@K、10 分位表；500 次配对 Bootstrap + Holm；加权 Qini 稳健性；conversion 方差对比 | `evaluation_summary.json`、`model_comparison.csv`、`qini_auuc_curves_test.png`、`uplift_deciles_test.png`、`bootstrap_ci_forest.png` |
-| `04_segment_profiling.py` | 高 / 中 / 低 / 负增益分群（预测 vs e(X) 加权实测）、营销四类型、响应模型补贴浪费（Top-K 按比例分摊并列）、Policy Valid 上拟合的代理决策树 | `segment_profile.json`、`segment_uplift.png`、`segment_feature_heatmap.png` |
+| `04_segment_profiling.py` | 高 / 中 / 低 / 负增益分群（预测 vs e(X) 加权实测；切点在 Policy Valid 上冻结）、描述性四类型（自然响应用 μ0(X)，经典名称只作类比）、响应模型补贴浪费（Top-K 按比例分摊并列）、Policy Valid 上拟合的代理决策树 | `segment_profile.json`、`segment_uplift.png`、`segment_feature_heatmap.png` |
 | `05_budget_optimization.py` | e(X) 加权预算前沿（增量 / ROI / iCAC）、V×C 敏感性、Hillstrom 多臂 LP vs 贪心 vs 对偶、百万级拉格朗日对偶（含精确 LP 交叉验证）、24 时段在线 Pacing（静态 / 在线对偶梯度 / PID / 全知上界） | `budget_optimization.json`、`budget_frontier_criteo.png`、`online_pacing_simulation.png`、`lp_allocation_hillstrom.png`、`sensitivity_*.png` |
 | `06_online_ab_plan.py` | 冻结预算下的主结果（e(X) 加权 Hájek，与 5.1 节交叉断言）、探索性预算扫描（单列，不替换主结果）、MDE 样本量与天数、CUPED（CUPAC）与 2000 次仿真、灰度门禁参数 | `ab_plan.json`、`ab_sample_size_cuped.png` |
 | `07_policy_evaluation.py` | 同一对冻结策略上 DM / Hájek / DR（AIPW）并列，两种绝对增量口径对账；重叠性、加权前后 SMD、ESS、决策不一致人群、倾向模型（常数 / 逻辑回归 / LightGBM）× 裁剪敏感性、同一权重下的 ITT / 曝光一阶段 / Wald | `policy_evaluation.json`、`policy_value.csv`、`estimator_reconciliation.csv`、`propensity_sensitivity.csv`、`policy_value_estimators.png` |
+| `08_robustness.py` | 稳定性附录（默认 `--dev`）：只换训练种子 / 只换切分种子各 5 次，冠军频次、冻结预算下 Hájek 与 DR 差值范围、Qini 均值与标准差、Top-B% 人群重合度 | `robustness.json`、`seed_summary.csv`、`robustness_seeds.png` |
 
 ## 关键工程设计与方法取舍
 
@@ -82,12 +86,15 @@ bash scripts/run_all.sh --full
 - **不平衡 T/C 的数学口径**：Qini 用比例缩放 `G(k) = Y_T(k) − Y_C(k)·N_T(k)/N_C(k)`；转换结果用 `Y* = Y(T−e)/(e(1−e))`；单测证明零效应下未缩放公式会给出约 0.7·k 的虚假增量、朴素 50/50 标签在 e=0.85 时有偏。
 - **子实验拼接与加权口径**：Criteo 的 12 个特征 |SMD| 均 < 0.05，但都在超大样本下统计显著——数据由多个处理比例不同的增量实验拼接。全报告的效应量（ITT/LATE 校正值、Uplift@K、分位表、人群画像、预算前沿、策略价值）都用交叉拟合 e(X) 加权、各臂自归一化的 Hájek 估计；排序指标 Qini / AUUC 沿用标准未加权定义，另给加权版作稳健性。
 - **交叉拟合**：X / DR / IPW 的伪结果全部来自 5 折 OOF 的 μ0、μ1、e；用纯噪声 + 极易过拟合的树验证 OOF 预测与自身标签无关。
-- **隔离与冻结**：调参、早停（含 DragonNet）与冠军选择只用 Model Valid；预算、基线、CUPAC 协变量、Hillstrom 参照臂、校准、成本档与画像阈值只用 Policy Valid。`02b` 把这些决策连同输入指纹写进 `frozen_policy.json`，03–06 启动时重算指纹并校验决策哈希，不匹配即中止；冻结前读取 Test 标签会被拒绝，同一 run_id 不允许写入不同决策。预测文件不含标签，评估时按 `row_id` 一对一合并。
+- **隔离与冻结**：调参、早停（DragonNet 也按损失而非 Qini 早停，避免与冠军选择共用同一指标）与冠军选择只用 Model Valid；预算、基线、CUPAC 协变量、Hillstrom 参照臂、校准、成本档与画像阈值只用 Policy Valid。`02b` 把这些决策连同输入指纹写进 `frozen_policy.json`，03–06 启动时重算指纹并校验决策哈希，不匹配即中止；冻结前读取 Test 标签会被拒绝，同一 run_id 不允许写入不同决策。预测文件不含标签，评估时按 `row_id` 一对一合并。
 - **并列得分**：所有分位 / Top-K 计算都把跨越切点的并列组按比例分摊（等价于随机打散的期望），结果与数据行序无关；按行序打破并列会在 IPW-TO 这类大面积并列的预测上“制造”虚假的 Sleeping Dogs（有专门单测）。
 - **Bootstrap 加速**：指标在预排序上用重抽样计数作权重，O(n) 完成一次重抽样，与按下标重抽样逐位一致（有单测）；全量 Test（约 280 万行）× 8 模型 × 500 次。
 - **DragonNet**：共享表征 + Q0/Q1/倾向三头 + 靶向正则；预处理只在 Train 拟合；MPS / CUDA / CPU 自动选择；`--models dragonnet` 增量训练前校验已存预测分与当前切分逐行对齐。PyTorch 取自 conda-forge，与 LightGBM 共用同一个 OpenMP 运行时（pip 版 torch 自带的 libomp 会与之冲突）。
 - **离散分配与最优性证书**：按 v/c 装满预算不保证净收益最优（两用户反例见 `tests/test_optimality.py`）。二分 λ 后按 (v/c, 原始得分) 补齐，放不下的用户跳过、后面更便宜的仍会考虑；再在阈值附近做只会变好的单点替换。每次分配都报告可行解下界、拉格朗日对偶上界 U(λ) = λB + Σmax(0, v − (1+λ)c) 与差距，并在子样本上用 HiGHS 混合整数规划求精确最优作基准；成本以整数最小货币单位计。
 - **Pacing 与压力测试**：在线配速的目标曲线取参考日的历史花费占比而非流量占比；对照基准是“事后离线可行解”而非理论最优。另做 12 个场景 × 30 次的压力矩阵（流量 ±、质量峰值移动、成本突增、预测噪声、空时段、并列、无正收益），所有轮次硬预算不破。流量 / 质量 / 成本构造全部在 `config.yaml` 中声明，是方法层面的仿真。
+- **数据来源与缓存**：首次读取原始文件时计算 SHA256 并与配置核对；Parquet 缓存旁写来源清单（原始文件哈希、预处理版本、列顺序与类型、缓存自身哈希），清单缺失或来源变化时停止复用并重建。
+- **实验规划**：样本量从业务最低值得上线的提升（`ab.min_worthwhile_rel`，需业务方确认）倒推，基准率取 Policy Valid；无降方差 / 保守 / 验证集估计三种方差情景；天数向上取整；预定 O'Brien-Fleming 中期分析并放大最大样本量；灰度比例、组内触达比例与全局留出分开记录。离线点估计只作敏感性场景。
+- **持续集成**：`.github/workflows/ci.yml` 在 PR 上安装环境、跑单测、跑无原始数据的合成 smoke 全流程，并用 `scripts/check_artifacts.py` 核对 run_id 一致与合成数据标注。
 - **因果森林**：全量下按 (T, Y) 分层子抽样 100 万行（约 12% 的训练集）训练，并在 25 万 / 50 万行上计时给出缩放曲线；conversion 消融不训练因果森林（`modes.*.secondary_cf`）。
 - **多臂 LP 用 Hillstrom**（真实三臂数据），成本与毛利率为 `config.yaml` 中的显式假设。
 - **响应模型**只在处理组上拟合 P(Y=1 | X, T=1)，模拟“按历史已触达用户转化率打分”的常见业务基线。
@@ -107,12 +114,13 @@ pytest -v
 | `test_rct_audit.py` | Wald LATE 恢复已知依从者效应、ITT = 依从率 × LATE、朴素曝光比较的偏差、依从者分解恒等式、加权 ITT / LATE 校正子实验拼接、交叉拟合 e(X)、SRM、分层抽样 |
 | `test_meta_learners.py` | IPW 转换结果无偏且朴素标签有偏、DR 双稳健、分层折、交叉拟合不记忆自身、X / DR 能恢复异质性 |
 | `test_deep_uplift.py` | DragonNet 输出维度与数值有效、靶向正则的梯度流（ε 与倾向头）、预处理只用 Train 统计量、合成数据上恢复异质性排序 |
-| `test_ab_design.py` | 常数 p 的 HT 有偏、e(X) 加权 Hájek 无偏；无负效应时策略价值不高于全部触达；增量分解一致；线性化 SE；并列得分按比例分摊 |
+| `test_ab_design.py` | 常数 p 的 HT 有偏、e(X) 加权 Hájek 无偏；无负效应时策略价值不高于全部触达；增量分解一致；线性化 SE；并列得分按比例分摊；无收益 / 负收益不给出预计天数、整天向上取整、分流变化、O'Brien-Fleming 常数与放量计划 |
 | `test_policy_isolation.py` | 删除 Test 文件后仍能完成选择；反转 Test 标签、调换 Hillstrom 两臂结果后决策哈希、冠军、预算、协变量、参照臂不变；冻结前读取 Test 被拒绝 |
 | `test_policy_registry.py` | 篡改决策、解锁、版本不符、同一 run_id 写入不同决策、冻结后改配置或替换模型输出，均明确报错 |
 | `test_prediction_alignment.py` | 调换两位 T / visit / conversion 相同的用户：旧的三列标签检查放行，row_id 与特征指纹检查拦截；标签按 row_id 合并 |
 | `test_policy_ties.py`、`test_report_consistency.py` | 并列分摊与行序无关、Hillstrom 参照臂只看验证集；主预算 30%、扫描最佳 10%、主效果为负时报告仍以 30% 为主 |
 | `test_dr_policy.py` | 方案中的微型手算例；自比为 0、交换变号、全投 − 全不投 = AIPW；仅倾向正确 / 仅结果正确 / 两者正确时平均偏差≈0 且覆盖率达标，两者都错时显著有偏；非法输入与无观测支持时拒绝估计；加权 SMD 与一阶段 |
 | `test_optimality.py` | 两用户反例（阈值法选 A、替换后得 B、MILP = 0.039）；40 个随机小问题上 可行解 ≤ 枚举最优 ≤ 对偶上界；零预算、无正收益、同成本最优、极端成本比、跳过补齐与逐个判断一致、非法输入 |
+| `test_data_provenance.py` | 缓存来源清单写入与复用；清单缺失、原始文件变化、预处理版本变化、缓存被改动时停止复用；原始文件哈希不符时拒绝 |
 | `test_budget_allocator.py` | LP 满足预算与单客约束且 ≥ 贪心、LP 严格优于贪心的反例、对偶与 LP 一致、只发正收益、IPW 策略价值无偏、加权前沿无偏、PAVA、样本量公式与 CUPED |
 | `test_pacing.py` | 对偶解预算贴合 < 0.1%（含大面积并列）、不劣于等成本排序、Pacing 预算硬约束永不突破、流量超预期时静态阈值提前耗尽而在线对偶 / PID 撑到晚高峰；零预算、空时段、低流量、成本突增、全部并列、无正收益、目标曲线全零时不超预算且无 NaN |

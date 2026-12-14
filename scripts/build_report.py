@@ -137,6 +137,8 @@ def build(mode: str) -> str:
 
     # ------------------------------------------------------------ 标题与元信息
     w("# UpliftOpt-E2E 因果增益建模、预算分配与上线验证复盘报告\n")
+    if any(v == "synthetic" for v in A["_meta"].get("data_sources", {}).values()):
+        w("> ⚠️ **本预览由带标注的合成数据生成**（缺少真实数据时的接口烟测），数字不代表 Criteo 千万级真实样本的结果，不得引用。\n")
     w(f"> 本报告由 `scripts/build_report.py` 从 `artifacts/{'' if mode == 'full' else mode + '/'}*.json` 自动生成，"
       "文中每个数字都能在对应 JSON / CSV 中找到；定性结论（是否显著、排名）同样由数据计算得出。\n")
     w(table(["项目", "取值"], [
@@ -275,11 +277,13 @@ def build(mode: str) -> str:
         inf = next(iter(dn.get("inference", {}).values()), {})
         w(f"- **DragonNet（PyTorch）**：共享表征 3×{dn['params']['hidden']}（LayerNorm + ELU + Dropout {dn['params']['dropout']}）→ Q0 / Q1 / 倾向得分三头，"
           f"损失 = BCE(结果) + {dn['params']['alpha']}·BCE(倾向) + {dn['params']['beta']}·靶向正则（可学习 ε 与 clever covariate H = t/ê − (1−t)/(1−ê)，ê 裁剪 {dn['params']['clip']}）。"
-          f"特征分位截断与标准化只在 Train 上拟合；AdamW + 余弦退火，批大小 {dn['params']['batch_size']}，按 Model Valid Qini 早停（最多 {dn['params']['max_epochs']} 轮、耐心 {dn['params']['patience']}）。"
+          f"特征分位截断与标准化只在 Train 上拟合；AdamW + 余弦退火，批大小 {dn['params']['batch_size']}，按 {'Model Valid 上的训练损失' if dn.get('early_stopping', '').endswith('loss') else 'Model Valid Qini'} 早停（最多 {dn['params']['max_epochs']} 轮、耐心 {dn['params']['patience']}）。"
           f"设备 `{dn['device']}`，共 {intc(dn['n_parameters'])} 个参数，跑了 {dn['epochs_run']} 轮、最佳在第 {dn['best_epoch']} 轮，训练 {dn['train_seconds']:.0f} 秒"
           + (f"，Test 批量推理 {intc(inf['rows_per_second'])} 条/秒" if inf else "") + "。"
-          + (f"各轮 Model Valid Qini 在 {min(h['valid_qini'] for h in dn['history']):.4f}–{max(h['valid_qini'] for h in dn['history']):.4f} 之间波动，"
-             "早停取的是这条噪声曲线的最大值，所以它的 Model Valid Qini 本身偏乐观，Test 上的表现才是可比的。" if len(dn.get("history", [])) > 1 else ""))
+          + (f"各轮 Model Valid Qini 在 {min(h['valid_qini'] for h in dn['history']):.4f}–{max(h['valid_qini'] for h in dn['history']):.4f} 之间波动；"
+             + ("早停看的是损失而不是 Qini，冠军选择用的 Model Valid Qini 不再是这条噪声曲线上被挑出的最大值。"
+                if dn.get("early_stopping", "").endswith("loss") else "早停取的是这条噪声曲线的最大值，所以它的 Model Valid Qini 本身偏乐观。")
+             if len(dn.get("history", [])) > 1 else ""))
     w("")
     rows = []
     for m in models:
@@ -420,17 +424,22 @@ def build(mode: str) -> str:
     hi = sg["high"]
     w(f"- **高增益人群**：{pct(hi['share'], 1)} 的用户实测 uplift = {pp(hi['uplift'], 3)}，是全体 ATE（{pp(ev['test_ate'], 3)}）的 {hi['uplift'] / ev['test_ate']:.1f} 倍。")
     mt_ = S["marketing_types"]
-    w("\n经典营销四类型（τ̂ 高三分位 = Persuadables；τ̂<0 = Sleeping Dogs；其余按响应模型得分中位数分为 Sure Things / Lost Causes）：\n")
-    w(table(["类型", "占比", "实测 uplift，e(X) 加权 [95% CI]", "对照组访问率（加权）"],
-            [[k, pct(v["share"], 1), f"{pp(v['uplift'], 3)} {ci(v['ci_low'] * 100, v['ci_high'] * 100, lambda x: f'{x:.3f}')}", pct(v["rate_c"], 2)] for k, v in mt_.items() if v["n"] > 0]))
-    if mt_["Persuadables"]["n"] and mt_["Sure Things"]["n"]:
-        pr, st2 = mt_["Persuadables"]["rate_c"], mt_["Sure Things"]["rate_c"]
-        w(f"\nPersuadables 的对照组访问率 {pct(pr)} {'高于' if pr > st2 else '低于'} Sure Things 的 {pct(st2)}"
-          + (f"：在 Criteo 上，自然访问倾向高的人恰恰也是最容易被广告打动的人，“高响应”与“高增益”大面积重合——"
-             f"这解释了 Response 模型的 Test Qini（{num(ev['test']['response']['qini'])}）为何与多数 uplift 模型处在同一水平，只比冠军低 {num(ev['test'][champ]['qini'] - ev['test']['response']['qini'])}。"
+    TL = {"high_predicted_uplift": "高预测增益", "high_natural_low_uplift": "高自然响应、低预测增益",
+          "low_natural_low_uplift": "低自然响应、低预测增益", "negative_predicted_uplift": "预测负增益"}
+    w(f"\n描述性四类型（{S.get('type_rule', '')}）。自然响应倾向用交叉拟合的 μ0(X)，不用响应模型得分——后者在处理组上拟合，预测的是触达后的响应；"
+      "两种潜在结果无法同时观测，因此不把用户直接认定为 Sure Things / Sleeping Dogs，经典名称只作类比：\n")
+    w(table(["类型", "经典类比", "占比", "实测 uplift，e(X) 加权 [95% CI]", "对照组访问率（加权）"],
+            [[TL.get(k, k), v.get("classic_analogy", ""), pct(v["share"], 1), f"{pp(v['uplift'], 3)} {ci(v['ci_low'] * 100, v['ci_high'] * 100, lambda x: f'{x:.3f}')}",
+              pct(v["rate_c"], 2)] for k, v in mt_.items() if v["n"] and "uplift" in v]))
+    hp_, hn_ = mt_.get("high_predicted_uplift", {}), mt_.get("high_natural_low_uplift", {})
+    if hp_.get("rate_c") is not None and hn_.get("rate_c") is not None:
+        pr, st2 = hp_["rate_c"], hn_["rate_c"]
+        w(f"\n高预测增益人群的对照组访问率 {pct(pr)} {'高于' if pr > st2 else '低于'}“高自然响应、低预测增益”人群的 {pct(st2)}"
+          + (f"：在 Criteo 上，自然访问倾向高的人也更容易被广告打动，“高响应”与“高增益”大面积重合——"
+             f"这解释了 Response 模型的 Test Qini（{num(ev['test']['response']['qini'])}）为何与多数 uplift 模型处在同一水平。"
              if pr > st2 else "。"))
     wa = S["response_model_waste"]
-    w(f"\n**补贴浪费**：响应模型前 {wa['k']:.0%} 中有 {pct(wa['response_top_low_or_negative_share'], 1)} 落在低 / 负增益人群，{pct(wa['response_top_sure_things_share'], 1)} 属于 Sure Things；"
+    w(f"\n**补贴浪费**：响应模型前 {wa['k']:.0%} 中有 {pct(wa['response_top_low_or_negative_share'], 1)} 落在低 / 负增益人群，{pct(wa.get('response_top_high_natural_low_uplift_share', 0), 1)} 属于“高自然响应、低预测增益”；"
       f"它与冠军前 {wa['k']:.0%} 的重合度为 {pct(wa['overlap_response_vs_uplift_top'], 1)}。两者实测 uplift 分别为 {pp(wa['response_top']['uplift'], 3)} 与 {pp(wa['uplift_top']['uplift'], 3)}。\n")
     st_ = S["surrogate_tree"]
     w(f"**可解释归因**：在 Policy Valid 上用深度 {st_['max_depth']} 的决策树拟合冠军 τ̂，Test 上保真度 R² = {st_['fidelity_r2_test']:.3f}，"
@@ -533,9 +542,12 @@ def build(mode: str) -> str:
           f"绝对差 {ce['abs_gap']:.4f}、相对差 {pct_small(ce['rel_gap'])}，剩余预算 {ce['remaining_budget']:.3f}；证书计算 {ce['seconds'] * 1000:.1f} ms。"
           f"局部替换{'把净收益提高了 ' + format(ls_['gain_net'], '.4f') if ls_['rounds'] else '没有找到可行的改进'}。"
           f"{sd['timing_note']}。\n")
-        w(f"**精确基准**：{intc(mc['n_users'])} 人子样本上 HiGHS 混合整数规划的最优值 {mc['milp_objective']:.4f}（{mc['milp_seconds']:.2f} 秒，{mc['milp_status'].split('(')[-1].rstrip(')')}），"
-          f"对偶可行解 {mc['dual_lower']:.4f}、加局部替换 {mc['dual_swap_lower']:.4f}、对偶上界 {mc['dual_upper']:.4f}，"
-          f"可行解距 MILP 最优 {mc['dual_gap_to_milp']:.4f}（运行时断言 可行解 ≤ MILP ≤ 上界）。{intc(lc['n_users'])} 人子样本上的 LP 松弛上界为 {lc['lp_relaxation']:.4f}"
+        w(f"**精确基准**：{intc(mc['n_users'])} 人子样本上 HiGHS 混合整数规划（相对 gap 收紧到 1e-9）的可行解 {mc['milp_objective']:.4f}"
+          + (f"、MIP 对偶界 {mc['milp_dual_bound']:.4f}" if mc.get("milp_dual_bound") is not None else "")
+          + f"（{mc['milp_seconds']:.2f} 秒，{mc['milp_status'].split('(')[-1].rstrip(')')}）；对偶阈值可行解 {mc['dual_lower']:.4f}、加局部替换 {mc['dual_swap_lower']:.4f}、"
+          f"拉格朗日上界 {mc['dual_upper']:.4f}"
+          + (f"，阈值解距 MIP 对偶界不超过 {mc['dual_gap_to_milp_bound']:.4f}" if mc.get("dual_gap_to_milp_bound") is not None else "")
+          + "（运行时断言：MILP 可行解 ≤ 拉格朗日上界，阈值可行解 ≤ MIP 对偶界）。{intc(lc['n_users'])} 人子样本上的 LP 松弛上界为 {lc['lp_relaxation']:.4f}"
           f"（{lc['note']}）。这些差距只说明本数据、本成本结构下的情形，不能外推到成本差异更大的场景。\n")
         rel5 = abs(dd["predicted_net"] / ec5["predicted_net"] - 1) if ec5["predicted_net"] else 0
         if rel5 < 0.005:
@@ -549,7 +561,7 @@ def build(mode: str) -> str:
           f"事后离线基准 = 看到当日全部候选后运行同一阈值法的可行解（λ = {pc5['lambda_hindsight']:.3f}），**不是理论最优**；当日预测净收益的对偶上界为 {pc5['net_upper_bound']:,.2f}。\n")
         lab5 = {"static": "静态 λ0", "odg": f"在线对偶梯度（η = {A5['odg_eta']}）", "pid": f"PID（Kp/Ki/Kd = {A5['pid']['kp']}/{A5['pid']['ki']}/{A5['pid']['kd']}）",
                 "hindsight": "事后离线基准"}
-        hv, hn = st5["hindsight"]["predicted_value"], st5["hindsight"]["predicted_net"]
+        hv = st5["hindsight"]["predicted_value"]
         w(table(["策略", "预算达成率", "耗尽时段", "预测价值 Σv（/ 基准）", "预测净收益（/ 净收益上界）", "离线增量访问（加权）[95% CI]"],
                 [[lab5[k], pct(s5["attainment"], 1), "未耗尽" if s5["exhausted_hour"] is None else f"第 {s5['exhausted_hour']} 时",
                   f"{s5['predicted_value']:,.1f}（{pct(s5['predicted_value'] / hv, 1)}）", f"{s5['predicted_net']:,.1f}（{pct(s5['predicted_net'] / pc5['net_upper_bound'], 1)}）",
@@ -648,30 +660,59 @@ def build(mode: str) -> str:
           + ("相对差随预算放宽单调收敛：预算越紧，两种策略选中的人群差别越大；预算放宽后两者都覆盖了大部分高增益人群。" if decreasing else "")
           + "这些数字是在 Test 上看到之后的探索：若要把上线预算改成扫描中最好的那一档，需要先在新的数据或预先设计的线上实验中独立复验，"
           "不能直接沿用这里的点估计规划样本量。\n")
-    rows = [[r["scenario"], f"{r['mde_relative'] * 100:+.2f}%", intc(r["n_per_group"]), intc(r["n_per_group_cuped"]), pct(r["sample_saving"], 1),
-             f"{r['days']:.1f}", f"{r['days_cuped']:.1f}", f"{r['recommended_days']} / {r['recommended_days_cuped']}"] for r in P["sample_size"]]
-    w(table(["场景", "相对 MDE", "每组样本（t 检验）", "每组样本（CUPED）", "节约", "天数", "天数（CUPED）",
-             f"建议天数（t 检验 / CUPED，≥ {P['gate']['min_days']} 天）"], rows))
+    PL = P["planning"]
+    VS = {"none": "无降方差", "conservative": "保守 CUPAC", "validation": "CUPAC（Policy Valid 估计）"}
+    w(f"**实验规划（从业务最小有意义效果倒推）**：主指标 = {P['gate']['primary_metric']}，观察窗 {P['gate']['observation_window_days']} 天。"
+      f"规划基准访问率取 Policy Valid 上 A 策略的 {pct(PL['p_baseline_policy_valid'], 3)}（Test 上实际为 {pct(PL['p_baseline_test'], 3)}）；"
+      f"最低值得上线的相对提升设为 {pct(PL['min_worthwhile_rel'], 1)}（{PL['min_worthwhile_note']}）。"
+      f"三种方差情景：无降方差、保守（兑现验证集估计的 {pct(PL['variance_scenarios']['conservative'] / max(PL['variance_scenarios']['validation'], 1e-12), 0)}）、"
+      f"Policy Valid 估计的 {pct(PL['variance_scenarios']['validation'], 1)}。天数为固定分流下的完整天数（向上取整）。\n")
+    by = {}
+    for r in P["sample_size"]:
+        by.setdefault(r["scenario"], {})[r["variance_scenario"]] = r
+    rows = []
+    for sc, d in by.items():
+        r0 = next(iter(d.values()))
+        if r0["status"] != "ok":
+            rows.append([sc, f"{r0['mde_relative'] * 100:+.2f}%", "—", "—", "—", r0.get("reason", "")])
+            continue
+        rows.append([sc + ("（离线点估计，只作敏感性）" if "sensitivity" in sc else ""), f"{r0['mde_relative'] * 100:+.2f}%"]
+                    + [f"{intc(d[v]['n_per_group'])} / {d[v]['days']} 天" for v in ("none", "conservative", "validation")]
+                    + [f"{d['validation']['recommended_days']} 天"])
+    w(table(["场景", "相对 MDE", f"每组样本 / 天数：{VS['none']}", VS["conservative"], VS["validation"], f"建议（≥ {P['gate']['min_days']} 天）"], rows))
     asm2 = P["assumptions"]
-    w(f"\n假设：α = {asm2['alpha']}，功效 {asm2['power']}，每日可进实验 {intc(asm2['daily_eligible_users'])} 人，每组分流 {pct(asm2['traffic_share_per_arm'], 0)}。\n")
+    sq, rp = PL["sequential"], PL["ramp_schedule"]
+    w(f"\n假设：α = {asm2['alpha']}，功效 {asm2['power']}，每日可进实验 {intc(asm2['daily_eligible_users'])} 人，固定分流每组 {pct(asm2['traffic_share_per_arm'], 0)}。{PL['duration_note']}。\n")
+    w(f"**序贯与放量**：预定 {sq['n_looks']} 次等信息间隔分析，O'Brien-Fleming 双侧边界 z = {', '.join(f'{z:.3f}' for z in sq['z_boundaries'])}"
+      f"（蒙特卡洛 {intc(sq['sims'])} 次定常数 C = {sq['constant_C']:.3f}），最大样本量需放大 {sq['max_sample_inflation']:.3f} 倍，"
+      f"即主情景每组 {intc(PL['n_per_group_with_sequential'])} 人。灰度 {' → '.join(f'{s['experiment_share']:.0%}' for s in rp['stages'])}（{rp['definition']}，"
+      f"全局留出 {pct(rp['holdout_share'], 0)} 先扣除）：" + "；".join(f"第 {s['stage']} 档 {s['days']} 天、累计每组 {intc(s['cumulative_per_group'])} 人" for s in rp['stages'])
+      + f"，合计 {rp['total_days']} 天{'' if rp['reaches_target'] else '（仍未达到目标样本）'}。\n")
     cu = P["cuped"]
-    w(table(["CUPED 协变量", "θ*", "ρ", "调整前方差", "调整后方差", "方差 / 样本量缩减"],
-            [[k, f"{v['theta']:.4f}", f"{v['rho']:.4f}", f"{v['var_raw']:.6f}", f"{v['var_cuped']:.6f}", pct(v["variance_reduction"], 1)] for k, v in cu["covariates"].items()]))
-    sim = cu["simulation"]
-    w(f"\n蒙特卡洛（{sim['n_sims']} 次，每组 {intc(sim['n_per_group'])} 人，注入相对 +10% 效应）：估计量方差缩减 {pct(sim['empirical_variance_reduction'], 1)}，"
-      f"功效 {pct(sim['power_raw'], 1)} → {pct(sim['power_cuped'], 1)}；A/A 假阳性率 {pct(sim['aa_false_positive_raw'], 2)}（95% CI {ci(sim['aa_false_positive_raw_ci'][0] * 100, sim['aa_false_positive_raw_ci'][1] * 100, lambda v: f'{v:.2f}')}%）"
-      f" vs CUPED {pct(sim['aa_false_positive_cuped'], 2)}（{ci(sim['aa_false_positive_cuped_ci'][0] * 100, sim['aa_false_positive_cuped_ci'][1] * 100, lambda v: f'{v:.2f}')}%），名义 5% 均在区间内。"
-      f"协变量只用处理前特征（CUPAC：Train 上拟合的响应模型得分），不受处理影响。\n")
+    w(table(["CUPED 协变量（Policy Valid 上选定）", "θ*（Test）", "ρ（Test）", "调整前方差", "调整后方差", "Test 实际缩减", "Policy Valid 规划缩减"],
+            [[k, f"{v['theta']:.4f}", f"{v['rho']:.4f}", f"{v['var_raw']:.6f}", f"{v['var_cuped']:.6f}", pct(v["variance_reduction"], 1),
+              pct(cu["planned_variance_reduction"], 1)] for k, v in cu["covariates"].items()]))
+    sims = cu["simulations"]
+    sc_ = sims["scale"]
+    for key, lab in (("target_mde", "目标 MDE"), ("half_mde", "半个 MDE")):
+        sim = sims[key]
+        w(f"\n蒙特卡洛 · {lab}（{sim['n_sims']} 次，每组 {intc(sim['n_per_group'])} 人，注入绝对效应 {pp(sim['effect_abs'], 4)}）：估计量方差缩减 {pct(sim['empirical_variance_reduction'], 1)}，"
+          f"功效 {pct(sim['power_raw'], 1)} → {pct(sim['power_cuped'], 1)}；A/A 假阳性率 {pct(sim['aa_false_positive_raw'], 2)}（95% CI {ci(sim['aa_false_positive_raw_ci'][0] * 100, sim['aa_false_positive_raw_ci'][1] * 100, lambda v: f'{v:.2f}')}%）"
+          f" vs CUPED {pct(sim['aa_false_positive_cuped'], 2)}（{ci(sim['aa_false_positive_cuped_ci'][0] * 100, sim['aa_false_positive_cuped_ci'][1] * 100, lambda v: f'{v:.2f}')}%）。")
+    w(f"\n仿真规模：规划每组 {intc(sc_['planned_n_per_group'])} 人，实际仿真每组 {intc(sc_['simulated_n_per_group'])} 人"
+      + ("（受 Test 规模限制，功效数字对应缩小后的样本，不等于规划样本下的功效）" if sc_["capped_by_test_size"] else "") + f"；结果池为 {sc_['outcome_pool']}。\n")
     w(f"![ab](../artifacts/{pre}ab_sample_size_cuped.png)\n")
     g = P["gate"]
-    w("**灰度方案与门禁**：\n")
+    w("**灰度方案与门禁（预先声明）**：\n")
     w(f"- 随机化单位：{g['randomization_unit']}；分流：{g['bucketing']}。")
-    w(f"- 实验组：A = {g['arms']['A_control_policy']}；B = {g['arms']['B_treatment_policy']}；{g['arms']['holdout']}。")
+    w(f"- 实验组：A = {g['arms']['A_control_policy']}；B = {g['arms']['B_treatment_policy']}；{g['arms']['holdout']}。"
+      f"三个比例分开记录：固定方案每组分流 {pct(g['allocation_fields']['per_group_share_fixed_plan'], 0)}、组内触达比例 {pct(g['allocation_fields']['within_group_targeting_share'], 0)}、全局留出 {pct(g['allocation_fields']['global_holdout_share'], 0)}。")
     w(f"- SRM 监控：{g['srm_check']['test']}；{g['srm_check']['action']}。")
-    w(f"- 放量节奏：{' → '.join(f'{x:.0%}' for x in g['ramp_plan'])}；{g['ramp_rule']}；最短 {g['min_days']} 天。")
-    w(f"- 护栏指标：{'；'.join(g['guardrails'])}。")
+    w(f"- 放量节奏：{' → '.join(f'{x:.0%}' for x in g['ramp_plan'])}（{g['ramp_definition']}）；{g['ramp_rule']}；最短 {g['min_days']} 天。")
+    w(f"- 护栏指标：{'；'.join(g['guardrails'])}；{g['guardrail_rule']}。")
     w(f"- 防交叉污染：{'；'.join(g['contamination_control'])}。")
-    w(f"- 决策规则：{g['decision_rule']}；{g['peeking']}。\n")
+    w(f"- 决策规则：{g['decision_rule']}；{g['peeking']}。")
+    w(f"- 停止条件：{'；'.join(g['stop_rules'])}；回滚：{g['rollback']}。\n")
 
 
     # ------------------------------------------------------------ 7. 估计器对照与识别诊断
@@ -733,7 +774,7 @@ def build(mode: str) -> str:
                      "因此“按响应率投放”在 visit 上并不像教科书里那样浪费。Uplift 建模的价值需要靠上线 A/B 而非离线点估计证明。")
     if abd["ci_low"] <= 0:
         sig_scan = [r for r in P.get("exploratory_results", []) if r["significant"]]
-        n_main = next((r["n_per_group"] for r in P["sample_size"] if r["scenario"] == "offline_primary"), None)
+        n_main = next((r["n_per_group"] for r in P["sample_size"] if r["scenario"] == "offline_primary_sensitivity" and r["variance_scenario"] == "none"), None)
         items.append(f"**冻结预算下冠军策略的离线提升不显著**：{Bp:.0%} 预算时相对响应模型策略为 {abd['relative'] * 100:+.2f}%（CI 跨 0）"
                      + (f"，若真实提升就是这个点估计，检出它需要每组 {intc(n_main)} 人" if n_main else "")
                      + (f"；探索性扫描里只有 {'、'.join(f'{r['budget_frac']:.0%}' for r in sig_scan)} 预算的差异 CI 不含 0（最大 {max(r['relative'] for r in sig_scan) * 100:+.2f}%），"
@@ -780,6 +821,15 @@ def build(mode: str) -> str:
                      "在只有 12 个匿名连续特征的数据上，GBDT 的分裂已能捕捉主要异质性，深度表征没有额外信息可挖；"
                      "DragonNet 的优势在于高维稀疏 ID / 序列特征的 Embedding、多处理臂共享表征与端到端联合训练，这些场景本数据无法检验。"
                      "另外 MPS 上的浮点运算不保证逐位可复现，重跑的 Valid Qini 可能有小幅波动。")
+    RBp = ROOT / "artifacts" / ("dev" if mode == "full" else mode) / "robustness.json"
+    if RBp.exists():
+        RB_ = load_json(RBp)
+        for kind, sm in RB_["summary"].items():
+            best_q = max(sm["test_qini_mean"], key=sm["test_qini_mean"].get)
+            if sm["dr_positive_share"] < 0.5 or best_q == "response":
+                items.append(f"**多种子稳定性（{RB_['_meta']['mode']}，{'训练种子' if kind == 'training_seed' else '切分种子'}）不支持冻结预算下的提升**："
+                             f"{len(RB_['seeds'])} 次运行中 DR 差值为正的比例 {pct(sm['dr_positive_share'], 0)}（范围 {pp(sm['dr_diff_range'][0], 3)} – {pp(sm['dr_diff_range'][1], 3)}），"
+                             f"Test Qini 均值最高的是 {LBL.get(best_q, best_q)}；冠军频次 " + "、".join(f"{LBL.get(k, k)} ×{v}" for k, v in sm["champion_counts"].items()) + "。")
     SS = (B.get("dual_and_pacing") or {}).get("stress")
     if SS:
         wq = [r for r in SS["summary"] if r["strategy"] == "odg" and r["value_ratio_mean"] is not None]
@@ -807,8 +857,29 @@ def build(mode: str) -> str:
     w("")
 
     # ------------------------------------------------------------ 8. 复现
+    RB_path = ROOT / "artifacts" / ("dev" if mode == "full" else mode) / "robustness.json"
+    if RB_path.exists():
+        RB = load_json(RB_path)
+        w(f"## 附录 A. 稳定性（`08_robustness.py --{RB['_meta']['mode']}` → `artifacts/{RB['_meta']['mode']}/robustness.json`）\n")
+        w(f"在 {intc(RB['n_rows'])} 行{'开发' if RB['_meta']['mode'] == 'dev' else ''}样本上拆开两类随机性（种子 {RB['seeds']}，模型 {', '.join(LBL.get(m, m) for m in RB['models'])}，{RB['device']}）："
+          "训练稳定性只换模型种子（同一切分），切分稳定性换切分种子重新划分四段；两者都按同一规则在 Model Valid 上选冠军，"
+          f"在各自的 Test 上报告冻结预算 {RB['budget_frac']:.0%} 下冠军 − 响应模型的差值。{RB['note']}\n")
+        rows = []
+        for kind, sm in RB["summary"].items():
+            rows.append([{"training_seed": "训练种子", "split_seed": "切分种子"}[kind],
+                         "、".join(f"{LBL.get(k, k)} ×{v}" for k, v in sm["champion_counts"].items()),
+                         f"{pp(sm['hajek_diff_range'][0], 3)} – {pp(sm['hajek_diff_range'][1], 3)}（为正 {pct(sm['hajek_positive_share'], 0)}）",
+                         f"{pp(sm['dr_diff_range'][0], 3)} – {pp(sm['dr_diff_range'][1], 3)}（为正 {pct(sm['dr_positive_share'], 0)}）",
+                         "、".join(f"{LBL.get(k, k)} {sm['test_qini_mean'][k]:.4f}±{sm['test_qini_sd'][k]:.4f}" for k in sm["test_qini_mean"]),
+                         "、".join(f"{a:.0f}% ×{b}" for a, b in ((float(k) * 100, v) for k, v in sm["budget_select_on_validation_counts"].items()))])
+        w(table(["随机性来源", "冠军频次", "Hájek 差值范围", "DR 差值范围", "Test Qini 均值±标准差", "select_on_validation 会选的预算"], rows))
+        ts = RB["summary"].get("training_seed", {})
+        if "top_overlap_min" in ts:
+            w(f"\n只换训练种子时，各模型前 {RB['budget_frac']:.0%} 人群与种子 {RB['seeds'][0]} 的最小期望重合度："
+              + "、".join(f"{LBL.get(k, k)} {pct(v, 1)}" for k, v in ts["top_overlap_min"].items()) + "。")
+        w(f"\n![seeds](../artifacts/{RB['_meta']['mode']}/robustness_seeds.png)\n")
     w("## 9. 复现与产物索引\n")
-    w("```bash\nconda env create -f environment.yml && conda activate uplift\npytest -v\nbash scripts/run_all.sh --full\n```\n")
+    w("```bash\nconda env create -f environment.yml && conda activate uplift\npytest -v\nbash scripts/run_all.sh --full\npython experiments/08_robustness.py --dev   # 稳定性附录\n```\n")
     w(table(["阶段", "耗时（秒）", "峰值内存（GB）"], [[k, f"{v['seconds']:.0f}", f"{v['peak_rss_gb']:.2f}"] for k, v in R["stages"].items()]))
     w("\n| 产物 | 内容 |\n|---|---|\n"
       "| `rct_audit.json` | SRM、SMD/KS、ITT、LATE、依从者分解、切分核查、Hillstrom 审计 |\n"
@@ -819,7 +890,10 @@ def build(mode: str) -> str:
       "| `ab_plan.json`、`ab_sample_size.csv` | 主结果、探索性扫描、样本量、CUPED、门禁参数 |\n"
       "| `frozen_policy.json`、`policy/<run_id>/selection_log.csv`、`splits.json` | 冻结决策、决策哈希与输入指纹、验证集上的全部候选、切分清单 |\n"
       "| `policy_evaluation.json`、`policy_value.csv`、`estimator_reconciliation.csv`、`propensity_sensitivity.csv` | DM / Hájek / DR 并列、两种增量口径对账、重叠性 / 平衡 / ESS / 倾向模型敏感性、LATE 一阶段 |\n"
-      "| `run_meta.json` | 各阶段耗时、峰值内存、硬件与包版本 |")
+      "| `run_meta.json`、`manifest.json` | 各阶段耗时、峰值内存、硬件与包版本；运行清单（数据来源、代码、环境、冻结策略与全部产物指纹） |\n"
+      "| `budget_optimization.json → dual_and_pacing`、`pacing_trials.csv`、`pacing_stress.png` | 最优性证书、MILP 基准、压力测试逐次结果 |\n"
+      "| `artifacts/dev/robustness.json`、`seed_summary.csv` | 稳定性附录（训练种子 / 切分种子） |\n"
+      "| `reports/archive/causal_uplift_report_v1.md` | V1 报告（策略冻结前），仅作对照 |")
     return "\n".join(L) + "\n"
 
 

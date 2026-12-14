@@ -86,7 +86,8 @@ dragonnet:                                  # PyTorch DragonNet（共享表征 +
   beta: 1.0                                 # 靶向正则权重
   lr: 0.001
   weight_decay: 0.0001
-  patience: 4                               # Valid Qini 连续不提升的 epoch 数
+  patience: 4                               # Model Valid 损失连续不下降的 epoch 数
+  early_stopping: loss                      # 按 Model Valid 上的训练目标早停；不用 Qini，避免与冠军选择共用同一指标而偏乐观
   device: auto                              # mps → cuda → cpu
   clip: [0.05, 0.95]                        # clever covariate 中 ê 的裁剪
   quantile_clip: [0.005, 0.995]             # 特征分位截断（只在 Train 上拟合）
@@ -151,6 +152,9 @@ pacing:                                     # 5.3 节：百万级对偶分配与
     empty_hours: [0, 1, 2, 3, 4, 5]
     early_exhaust_hour: 21                  # 在该时段之前花光预算记为“提前耗尽”
 
+robustness:                                 # 08 稳定性附录（默认 --dev）：训练种子与切分种子各跑一遍
+  seeds: [42, 123, 2026, 3407, 9527]
+
 ab:                                         # 线上灰度 A/B 设计
   alpha: 0.05
   power: 0.80
@@ -162,5 +166,12 @@ ab:                                         # 线上灰度 A/B 设计
   min_days: 14                              # 至少两个完整周，覆盖周内效应与新奇效应衰减
   cuped_sims: 2000                          # A/A 假阳性率的蒙特卡洛标准误约 0.5pp
   srm_p_threshold: 0.001
-  ramp_plan: [0.01, 0.05, 0.20, 0.50]
+  ramp_plan: [0.01, 0.05, 0.20, 0.50]      # 实验总流量占（扣除全局留出后）合格流量的比例，两组各占一半
+  ramp_stage_min_days: 7
+  holdout_share: 0.05                       # 全局长期留出（不触达），先于分组扣除
+  observation_window_days: 7                # 主指标的统一观察窗
+  min_worthwhile_rel: 0.01                  # 业务假设：低于此相对提升不足以覆盖触达与实施成本（需业务方确认）
+  conservative_cuped_factor: 0.5            # 保守情景只兑现 Policy Valid 估计方差缩减的一半
+  interim_looks: 3                          # 含最终分析的分析次数（O'Brien-Fleming 边界）
+  guardrail_noninferiority_rel: 0.02        # 护栏相对恶化的非劣界
   guardrails: ["退单率 / 无效点击率", "补贴核销率与单客补贴成本", "7 日 / 30 日留存", "投诉率与退订率"]

@@ -170,7 +170,7 @@ def main() -> None:
         # 切分清单：数据版本、各段各臂人数与正例数、成员 / 顺序哈希，供策略冻结与评估阶段校验
         manifest = {"criteo": {"data_version": load_meta.get("data_version"), "arm_col": "treatment",
                                **split_manifest(df, parts, "treatment", cfg["columns"]["outcomes"])},
-                    "hillstrom": {"data_version": f"hillstrom:{hmeta['source']}", "arm_col": "arm",
+                    "hillstrom": {"data_version": f"hillstrom:{(hmeta.get('raw_sha256') or hmeta['source'])[:12]}", "arm_col": "arm",
                                   **split_manifest(hdf, hparts, "arm", ["visit", "conversion", "spend"])},
                     "ratios": cfg["split"], "valid_split": cfg["valid_split"], "seed": ctx.seed}
         sparse = {s: min(a["conversion_positive"] for a in v["arms"].values()) for s, v in manifest["criteo"]["splits"].items()}

@@ -183,3 +183,71 @@ def cuped_simulation(y: np.ndarray, x: np.ndarray, n_sims: int, n_per_group: int
             "mean_estimate_raw": float(np.mean(est["raw"])), "mean_estimate_cuped": float(np.mean(est["cuped"])),
             "power_raw": rej["raw"] / n_sims, "power_cuped": rej["cuped"] / n_sims,
             "aa_false_positive_raw": aa["raw"] / n_sims, "aa_false_positive_cuped": aa["cuped"] / n_sims}
+
+
+# ---------------------------------------------------------------- V2：从业务最小有意义效果倒推的实验规划
+def days_needed(n_per_group: int, daily_users: float, share_per_group: float) -> int:
+    """固定分流下凑够每组样本所需的完整天数（向上取整；假设每日合格用户互不重复）。"""
+    if n_per_group <= 0:
+        return 0
+    per_day = daily_users * share_per_group
+    if per_day <= 0:
+        raise ValueError("每日每组流量必须为正")
+    return int(np.ceil(n_per_group / per_day))
+
+
+def plan_sample_size(p0: float, rel: float, alpha: float, power: float, variance_reduction: float,
+                     daily_users: float, share_per_group: float) -> dict:
+    """相对提升 rel 的两比例样本量（正态近似），再按预计方差缩减比例换算。rel ≤ 0 时不给出“预计成功天数”。"""
+    if not rel > 0:
+        return {"status": "not_applicable", "reason": "效果不为正，没有可检测的提升", "mde_relative": rel}
+    if not 0 <= variance_reduction < 1:
+        raise ValueError("方差缩减比例必须在 [0, 1) 内")
+    n = sample_size_two_proportions(p0, p0 * (1 + rel), alpha, power)
+    n_adj = int(np.ceil(n * (1 - variance_reduction)))
+    return {"status": "ok", "mde_relative": rel, "mde_abs": p0 * rel, "n_per_group_plain": n, "n_per_group": n_adj,
+            "variance_reduction": variance_reduction, "days": days_needed(n_adj, daily_users, share_per_group)}
+
+
+def ramp_schedule(n_per_group: int, daily_users: float, holdout: float, ramp: list[float], min_stage_days: int) -> dict:
+    """灰度放量：ramp 为实验总流量占（扣除全局留出后）合格流量的比例，两组各占一半；每档至少 min_stage_days 天。
+    按日累计样本（假设每日合格用户互不重复），最后一档补足剩余样本所需天数；不用最大流量反推整个周期。"""
+    eligible = daily_users * (1 - holdout)
+    stages, cum, day = [], 0.0, 0
+    for k, share in enumerate(ramp):
+        per_group_day = eligible * share / 2
+        last = k == len(ramp) - 1
+        need = max(0.0, n_per_group - cum)
+        d = max(min_stage_days, int(np.ceil(need / per_group_day))) if last else min_stage_days
+        cum += per_group_day * d
+        day += d
+        stages.append({"stage": k + 1, "experiment_share": share, "per_group_share": share / 2, "days": d,
+                       "per_group_per_day": per_group_day, "cumulative_per_group": cum, "cumulative_days": day})
+    return {"holdout_share": holdout, "definition": "experiment_share = 实验总流量 / 扣除留出后的合格流量，两组各占一半",
+            "stages": stages, "total_days": day, "reaches_target": bool(cum >= n_per_group)}
+
+
+def obf_boundaries(n_looks: int, alpha: float = 0.05, power: float = 0.80, sims: int = 400000, seed: int = 0) -> dict:
+    """等间隔 K 次分析的 O'Brien-Fleming 双侧边界 z_k = C·sqrt(K/k)（蒙特卡洛定 C），以及为保持功效所需的最大样本量膨胀系数。"""
+    from scipy.stats import norm
+
+    rng = np.random.default_rng(seed)
+    K = int(n_looks)
+    t = np.arange(1, K + 1) / K
+    inc = rng.normal(size=(sims, K)) * np.sqrt(np.diff(np.r_[0.0, t]))
+    W = np.cumsum(inc, axis=1)                                  # 标准布朗运动 W(t_k)
+    scale = np.sqrt(K / np.arange(1, K + 1))
+    zmax = np.max(np.abs(W / np.sqrt(t)) / scale, axis=1)       # P(max_k |Z_k| / sqrt(K/k) > C) = α
+    C = float(np.quantile(zmax, 1 - alpha))
+    drift = norm.ppf(1 - alpha / 2) + norm.ppf(power)            # 固定样本设计下最终 z 的期望
+
+    def pw(r):
+        Z = (W + drift * np.sqrt(r) * t) / np.sqrt(t)
+        return float(np.mean(np.any(np.abs(Z) > C * scale, axis=1)))
+
+    lo, hi = 1.0, 1.5
+    for _ in range(30):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if pw(mid) < power else (lo, mid)
+    return {"n_looks": K, "alpha": alpha, "constant_C": C, "z_boundaries": (C * scale).tolist(),
+            "information_fractions": t.tolist(), "max_sample_inflation": hi, "sims": sims}

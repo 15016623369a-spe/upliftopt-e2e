@@ -33,15 +33,14 @@ from src.experiment.ab_design import weighted_group_diff
 from src.optimization.certificate import best_certificate, local_swap_improve, milp_optimum
 from src.optimization.pacing import (assign_hours, dual_threshold_allocation, equal_cost_ranking,
                                      reference_spend_profile, simulate_pacing)
-from src.optimization.budget_allocator import (apply_calibration, apply_calibration_smooth, bin_centers,
-                                               calibrate_by_bins, greedy_allocation,
+from src.optimization.budget_allocator import (apply_calibration, apply_calibration_smooth, greedy_allocation,
                                                ipw_policy_uplift, lagrangian_allocation, policy_matrix,
                                                single_arm_frontier, solve_lp_allocation)
 from src.policy.evaluation import load_hillstrom_scored, load_scored
 from src.policy.registry import require_frozen
 from src.utils.config import context_from_cli
 from src.utils.plotting import ARM_COLORS, DIV_CMAP, INK, MUTED, RANDOM_GRAY, color, label, plt, save
-from src.utils.reproducibility import Timer, load_json, track_stage
+from src.utils.reproducibility import Timer, track_stage
 
 
 # ---------------------------------------------------------------- A / B：Criteo
@@ -141,7 +140,6 @@ def run_hillstrom_lp(ctx, ref_arm: str) -> tuple[dict, pd.DataFrame, pd.DataFram
     values = m * tau - costs[None, :]
     N = len(hp)
     rows = []
-    rng = np.random.default_rng(ctx.seed)
     arm = hp["arm"].to_numpy()
     reward_all = m * hp[ctx_outcome].to_numpy() - np.r_[0.0, costs][arm]
     # Test 上各臂的实测净收益只作报告；“同预算随机投放”的参照臂已在 Policy Valid 上冻结
@@ -315,10 +313,14 @@ def run_dual_and_pacing(ctx, pt: pd.DataFrame, pv: pd.DataFrame, champ: str, e_t
               "milp_check": {"n_users": n_mip, "milp_objective": money(mip["objective"]), "milp_status": mip["status"],
                              "milp_seconds": round(mip["seconds"], 2), "dual_lower": money(c2["lower"]),
                              "dual_swap_lower": money(sw2.x @ (v_te_u[sub2] - c_te_u[sub2])), "dual_upper": money(c2["upper"]),
+                             "milp_dual_bound": money(mip["mip_dual_bound"]) if mip.get("mip_dual_bound") is not None else None,
                              "dual_gap_to_milp": money(mip["objective"] - c2["lower"]),
-                             "bounds_hold": bool(c2["lower"] <= mip["objective"] + 1e-6 <= c2["upper"] + 2e-6)}}
+                             "dual_gap_to_milp_bound": money(mip["mip_dual_bound"] - c2["lower"]) if mip.get("mip_dual_bound") is not None else None}}
+    mb = mip.get("mip_dual_bound")
+    tol = 1e-6 * max(1.0, abs(c2["upper"]))
+    static["milp_check"]["bounds_hold"] = bool(mip["objective"] <= c2["upper"] + tol and (mb is None or c2["lower"] <= mb + tol))
     if not static["milp_check"]["bounds_hold"]:
-        raise AssertionError("MILP 最优值不在 [可行解, 对偶上界] 之间")
+        raise AssertionError("证书不一致：MILP 可行解高于对偶上界，或启发式可行解高于 MILP 对偶界")
 
     # F. 24 时段在线 Pacing：Policy Valid 为“前一日”（校准静态 λ0 与目标消耗曲线），Test 为当日（流量比预测多 surge 倍）
     w, q = np.asarray(P["traffic_weights"], float), np.asarray(P["quality_profile"], float)

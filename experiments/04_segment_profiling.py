@@ -3,7 +3,9 @@
 - 分群：预测增益 τ̂ < 0 为“负增益”；τ̂ ≥ 0 的人群按 02b 在 Policy Valid 上冻结的三分位切点分为 低 / 中 / 高；
   每群报告预测 τ̂ 均值与 RCT 实测组间 uplift（含 95% CI），检验画像是否“说到做到”；
   实测 uplift 一律用交叉拟合 e(X) 加权的自归一化组间差（Criteo 的处理比例随 X 变化，未加权组间差会被抬高）；
-- 经典营销四类型映射：Persuadables / Sure Things / Lost Causes / Sleeping Dogs（用响应模型得分区分自然转化倾向）；
+- 描述性四类型：高预测增益 / 高自然响应且低预测增益 / 低自然响应且低预测增益 / 预测负增益。自然响应倾向用
+  交叉拟合的 μ0(X)（不触达时的访问概率）而不是响应模型得分（后者在处理组上拟合，预测的是触达后的响应）；
+  两种潜在结果无法同时观测，因此不把用户直接认定为 Sure Things / Sleeping Dogs，经典名称只作类比；
 - 补贴浪费：响应模型前 20% 人群落入低 / 负增益群的比例及其真实 uplift；
 - Top-K 人群用 topk_policy 的选中概率（跨切点并列按比例分摊），份额与统计量都按概率加权；
 - 归因：在 Policy Valid 上拟合深度 3 的代理决策树（解释冠军 τ̂），在 Test 上报告保真度 R² 与每片叶子的真实 uplift。
@@ -31,9 +33,11 @@ from src.policy.registry import require_frozen
 from src.metrics.uplift_metrics import spearman_corr
 from src.utils.config import context_from_cli
 from src.utils.plotting import DIV_CMAP, INK, MUTED, label, plt, save
-from src.utils.reproducibility import load_json, track_stage
+from src.utils.reproducibility import track_stage
 
 SEG_ORDER = ["high", "mid", "low", "negative"]
+TYPE_ANALOGY = {"high_predicted_uplift": "Persuadables（类比）", "high_natural_low_uplift": "Sure Things（类比）",
+                "low_natural_low_uplift": "Lost Causes（类比）", "negative_predicted_uplift": "Sleeping Dogs（类比）"}
 SEG_LABEL = {"high": "High uplift", "mid": "Mid uplift", "low": "Low uplift", "negative": "Negative uplift"}
 
 
@@ -126,11 +130,11 @@ def main() -> None:
             seg_tab[s]["feature_z"] = {f: float(z.loc[s, f]) for f in F}
             seg_tab[s]["top_features"] = z.loc[s].abs().sort_values(ascending=False).index[:3].tolist() if seg_tab[s]["n"] else []
 
-        # 经典四类型（以响应模型得分中位数区分自然转化倾向；中位数在 Policy Valid 上冻结）
-        hi_resp = resp >= D["segments"]["response_score_median"]
-        types = np.where(seg == "negative", "Sleeping Dogs", np.where(seg == "high", "Persuadables",
-                         np.where(hi_resp, "Sure Things", "Lost Causes")))
-        type_tab = {k: group_stats(types == k, y, t, tau, resp, e) for k in ["Persuadables", "Sure Things", "Lost Causes", "Sleeping Dogs"]}
+        # 描述性四类型：自然响应倾向 = μ0(X)，中位数在 Policy Valid 上冻结
+        hi_nat = pt["mu0_hat"].to_numpy() >= D["segments"]["natural_response_median_mu0"]
+        types = np.where(seg == "negative", "negative_predicted_uplift", np.where(seg == "high", "high_predicted_uplift",
+                         np.where(hi_nat, "high_natural_low_uplift", "low_natural_low_uplift")))
+        type_tab = {k: group_stats(types == k, y, t, tau, resp, e) | {"classic_analogy": TYPE_ANALOGY[k]} for k in TYPE_ANALOGY}
 
         # 响应模型前 20% 的补贴浪费（选中概率按比例分摊并列，份额按概率加权）
         k = 0.2
@@ -139,7 +143,7 @@ def main() -> None:
         waste = {"k": k, "tie_rule": "proportional",
                  "response_top_segment_mix": {s: float(top_resp[seg == s].sum() / wsum) for s in SEG_ORDER},
                  "response_top_low_or_negative_share": float(top_resp[np.isin(seg, ["low", "negative"])].sum() / wsum),
-                 "response_top_sure_things_share": float(top_resp[types == "Sure Things"].sum() / wsum),
+                 "response_top_high_natural_low_uplift_share": float(top_resp[types == "high_natural_low_uplift"].sum() / wsum),
                  "overlap_response_vs_uplift_top": float((top_resp * top_up).sum() / wsum),
                  "response_top": group_stats(top_resp, y, t, tau, resp, e),
                  "uplift_top": group_stats(top_up, y, t, tau, resp, e)}
@@ -164,7 +168,8 @@ def main() -> None:
                      "leaf_rank_spearman": spearman_corr([r["surrogate_value"] for r in leaves], leaf_real) if len(leaves) > 2 else None}
         corr = {f: spearman_corr(Xte[:, j], tau) for j, f in enumerate(F)}
 
-        result = {"champion": champ, "uplift_estimator": "e(X) 加权自归一化组间差（交叉拟合 e_hat）", "segment_rule": seg_rule, "segments": seg_tab, "marketing_types": type_tab,
+        result = {"champion": champ, "uplift_estimator": "e(X) 加权自归一化组间差（交叉拟合 e_hat）", "segment_rule": seg_rule, "segments": seg_tab,
+                  "marketing_types": type_tab, "type_rule": "τ̂ 高三分位 = 高预测增益；τ̂<0 = 预测负增益；其余按 μ0(X) 的 Policy Valid 中位数分高 / 低自然响应",
                   "response_model_waste": waste, "surrogate_tree": surrogate,
                   "feature_tau_spearman": dict(sorted(corr.items(), key=lambda kv: -abs(kv[1]))), "n_test": len(y)}
         ctx.save(result, "segment_profile.json")
