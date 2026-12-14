@@ -12,6 +12,13 @@
     "source": "real",
     "raw_file": "criteo-research-uplift-v2.1.csv.gz",
     "n_population": 13979592,
+    "raw_sha256": "2716e1bf0fd157a93b5bf86924d9088419dfbac2022c6cd90030220634f616dc",
+    "cache_manifest": {
+      "format_version": 2,
+      "n_rows": 13979592,
+      "cache_sha256": "4f6f6766293ea24e964fc42b46178bb0911d75344b61f6b8b051954043d565ec"
+    },
+    "data_version": "criteo-uplift-v2.1:2716e1bf0fd1",
     "sampling_key": "treatment*4 + visit*2 + conversion",
     "n_loaded": 1000000,
     "sampling_ratio": 0.07153284587990837
@@ -318,6 +325,11 @@
         "valid": 0.2,
         "test": 0.2
       },
+      "valid_split": {
+        "model_valid": 0.5,
+        "policy_valid": 0.5,
+        "seed": 2026
+      },
       "summary": {
         "train": {
           "n": 600000,
@@ -326,12 +338,19 @@
           "visit_rate": 0.04699166666666667,
           "conversion_rate": 0.0028283333333333333
         },
-        "valid": {
-          "n": 200000,
-          "share": 0.2,
+        "model_valid": {
+          "n": 100000,
+          "share": 0.1,
           "p_treat": 0.85,
           "visit_rate": 0.04699,
-          "conversion_rate": 0.00311
+          "conversion_rate": 0.00319
+        },
+        "policy_valid": {
+          "n": 100000,
+          "share": 0.1,
+          "p_treat": 0.85,
+          "visit_rate": 0.04699,
+          "conversion_rate": 0.00303
         },
         "test": {
           "n": 200000,
@@ -345,7 +364,8 @@
       "max_abs_diff_target_rate": 3.0000000000030003e-06,
       "srm_per_split": {
         "train": 1.0,
-        "valid": 1.0,
+        "model_valid": 1.0,
+        "policy_valid": 1.0,
         "test": 1.0
       },
       "disjoint": true
@@ -354,7 +374,8 @@
   "hillstrom": {
     "load": {
       "source": "real",
-      "n_rows": 64000
+      "n_rows": 64000,
+      "raw_sha256": "0e5893329d8b93cefecc571777672028290ab69865718020c78c7284f291aece"
     },
     "features": [
       "recency",
@@ -483,13 +504,21 @@
         "conversion_rate": 0.008932524284486576,
         "spend_rate": 1.075399098934868
       },
-      "valid": {
-        "n": 12801,
-        "share": 0.200015625,
-        "p_treat": 0.6671353800484338,
-        "visit_rate": 0.14678540739004764,
-        "conversion_rate": 0.009842981017108038,
-        "spend_rate": 1.0066643230997578
+      "model_valid": {
+        "n": 6401,
+        "share": 0.100015625,
+        "p_treat": 0.6672394938290892,
+        "visit_rate": 0.14685205436650522,
+        "conversion_rate": 0.010467114513357289,
+        "spend_rate": 1.0914872676144354
+      },
+      "policy_valid": {
+        "n": 6400,
+        "share": 0.1,
+        "p_treat": 0.66703125,
+        "visit_rate": 0.14671875,
+        "conversion_rate": 0.00921875,
+        "spend_rate": 0.9218281250000001
       },
       "test": {
         "n": 12800,

@@ -12,6 +12,13 @@
     "source": "real",
     "raw_file": "criteo-research-uplift-v2.1.csv.gz",
     "n_population": 13979592,
+    "raw_sha256": "2716e1bf0fd157a93b5bf86924d9088419dfbac2022c6cd90030220634f616dc",
+    "cache_manifest": {
+      "format_version": 2,
+      "n_rows": 13979592,
+      "cache_sha256": "4f6f6766293ea24e964fc42b46178bb0911d75344b61f6b8b051954043d565ec"
+    },
+    "data_version": "criteo-uplift-v2.1:2716e1bf0fd1",
     "n_loaded": 13979592,
     "sampling_ratio": 1.0
   },
@@ -317,6 +324,11 @@
         "valid": 0.2,
         "test": 0.2
       },
+      "valid_split": {
+        "model_valid": 0.5,
+        "policy_valid": 0.5,
+        "seed": 2026
+      },
       "summary": {
         "train": {
           "n": 8387755,
@@ -325,12 +337,19 @@
           "visit_rate": 0.046991954342967816,
           "conversion_rate": 0.002948464756064048
         },
-        "valid": {
-          "n": 2795918,
-          "share": 0.19999997138686165,
-          "p_treat": 0.8500002503649964,
-          "visit_rate": 0.04699207916684252,
-          "conversion_rate": 0.0028924310369617423
+        "model_valid": {
+          "n": 1397958,
+          "share": 0.09999991416058494,
+          "p_treat": 0.8500005007303509,
+          "visit_rate": 0.046991397452570104,
+          "conversion_rate": 0.002839856419148501
+        },
+        "policy_valid": {
+          "n": 1397960,
+          "share": 0.10000005722627671,
+          "p_treat": 0.85,
+          "visit_rate": 0.04699276088013963,
+          "conversion_rate": 0.0029450055795587856
         },
         "test": {
           "n": 2795919,
@@ -340,11 +359,12 @@
           "conversion_rate": 0.002845575998446307
         }
       },
-      "max_abs_diff_p_treat": 1.824087454416201e-07,
-      "max_abs_diff_target_rate": 7.825580019410472e-08,
+      "max_abs_diff_p_treat": 3.7197122837451246e-07,
+      "max_abs_diff_target_rate": 7.599690973053574e-07,
       "srm_per_split": {
         "train": 0.9998688370305802,
-        "valid": 0.9995456381419004,
+        "model_valid": 0.9990172536859763,
+        "policy_valid": 0.999659818657597,
         "test": 0.9993184573809224
       },
       "disjoint": true
@@ -353,7 +373,8 @@
   "hillstrom": {
     "load": {
       "source": "real",
-      "n_rows": 64000
+      "n_rows": 64000,
+      "raw_sha256": "0e5893329d8b93cefecc571777672028290ab69865718020c78c7284f291aece"
     },
     "features": [
       "recency",
@@ -482,13 +503,21 @@
         "conversion_rate": 0.008932524284486576,
         "spend_rate": 1.075399098934868
       },
-      "valid": {
-        "n": 12801,
-        "share": 0.200015625,
-        "p_treat": 0.6671353800484338,
-        "visit_rate": 0.14678540739004764,
-        "conversion_rate": 0.009842981017108038,
-        "spend_rate": 1.0066643230997578
+      "model_valid": {
+        "n": 6401,
+        "share": 0.100015625,
+        "p_treat": 0.6672394938290892,
+        "visit_rate": 0.14685205436650522,
+        "conversion_rate": 0.010467114513357289,
+        "spend_rate": 1.0914872676144354
+      },
+      "policy_valid": {
+        "n": 6400,
+        "share": 0.1,
+        "p_treat": 0.66703125,
+        "visit_rate": 0.14671875,
+        "conversion_rate": 0.00921875,
+        "spend_rate": 0.9218281250000001
       },
       "test": {
         "n": 12800,

@@ -1,0 +1,145 @@
+{
+  "schema_version": 2,
+  "run_id": "dev-5289ba59406d",
+  "mode": "dev",
+  "locked": true,
+  "decisions": {
+    "target": "visit",
+    "mode": "fixed",
+    "model": "causal_forest",
+    "model_rule": "max_model_valid_qini",
+    "model_selection_split": "model_valid",
+    "candidates": [
+      "s_learner",
+      "t_learner",
+      "x_learner",
+      "dr_learner",
+      "ipw_to",
+      "causal_forest",
+      "dragonnet"
+    ],
+    "secondary": {
+      "target": "conversion",
+      "model": "dragonnet"
+    },
+    "budget_fraction": 0.3,
+    "budget_source": "ab.policy_budget_frac",
+    "baseline": "response",
+    "tie_rule": "proportional",
+    "primary_estimator": "hajek",
+    "selection_split": "policy_valid",
+    "evaluation_split": "test",
+    "exploratory_budgets": [
+      0.1,
+      0.2,
+      0.3,
+      0.5
+    ],
+    "cupac": {
+      "covariate": "cupac_response_score",
+      "planned_variance_reduction": 0.33222461570196826,
+      "candidates": {
+        "cupac_response_score": 0.33222461570196826,
+        "single_feature_f0": 0.01828153838365576,
+        "single_feature_f1": 0.015054210449521488,
+        "single_feature_f2": 0.000795092807372777,
+        "single_feature_f3": 0.046183489846824854,
+        "single_feature_f4": 0.07597810189396192,
+        "single_feature_f5": 0.02545560192456986,
+        "single_feature_f6": 0.020992194472911674,
+        "single_feature_f7": 0.011291067307661606,
+        "single_feature_f8": 0.2095221002338422,
+        "single_feature_f9": 0.2426697515686289,
+        "single_feature_f10": 0.04975742764425817,
+        "single_feature_f11": 0.04734958517674659
+      },
+      "definition": "Train 上拟合的响应模型得分（只依赖处理前 f0–f11）"
+    },
+    "hillstrom": {
+      "reference_arm": "Mens E-Mail"
+    },
+    "calibration": {
+      "fit_on": "policy_valid",
+      "bin_cuts": [
+        1.1122869220598557e-05,
+        0.0005124934496538586,
+        0.0005939997933538376,
+        0.000713103481974124,
+        0.0010098497869678311,
+        0.002410163814798414,
+        0.0038134221429198386,
+        0.007386336048750886,
+        0.019173198650187656
+      ],
+      "values": [
+        -0.00021241736288790986,
+        -0.00021241736288790986,
+        -0.00021241736288790986,
+        0.0006122542657001594,
+        0.0006122542657001594,
+        0.0012592497795037988,
+        0.0029240109294718566,
+        0.0055964794945907,
+        0.012057987123841395,
+        0.04786072594323393
+      ],
+      "centers": [
+        -0.0016583929462234096,
+        0.00046408078996909075,
+        0.0005451688002343594,
+        0.0006489279571581642,
+        0.0008072934372107396,
+        0.0017004182079140167,
+        0.002996099312284608,
+        0.004755195879261995,
+        0.011183630210665759,
+        0.03930837458098402
+      ],
+      "center_values": [
+        -0.00021241736288790986,
+        -0.00021241736288790986,
+        -0.00021241736288790986,
+        0.0006122542657001594,
+        0.0006122542657001594,
+        0.0012592497795037988,
+        0.0029240109294718566,
+        0.0055964794945907,
+        0.012057987123841395,
+        0.04786072594323393
+      ]
+    },
+    "cost_tier_cuts_response_score": [
+      0.0013037843149449673,
+      0.00928673576809463
+    ],
+    "segments": {
+      "positive_tertile_cuts": [
+        0.0007125572888612396,
+        0.0038093409802938865
+      ],
+      "natural_response_median_mu0": 0.002391954143329718,
+      "response_score_median": 0.003372922270596219
+    },
+    "seed": 42
+  },
+  "decision_sha256": "a27aca2318ab28e2b2fc3fe4f629d8373cde44e3003c32c8c3ddb42e8bd662d7",
+  "fingerprints": {
+    "data_sha256": "b5fc3e0096cdf22302a676a8f8de78474fb5434a41d009984b09891990959569",
+    "splits_sha256": "f67037722a0fa2664977b3b7dac9a6a007e14fa6e2b07d7e1121658d313eabb5",
+    "config_sha256": "0e035b6229b89a35d9170088171293043d31bd2bb1848637644498aabb55e8e0",
+    "model_sha256": "e5eebc63653aab523fd8793478d493871a157b096b507476c371987232e792c6",
+    "code_sha256": "7ae4f4da45dac3275714301191436ebf352bed6d23f1d5e156b96f42469230fc"
+  },
+  "provenance": {
+    "git": {
+      "commit": "cb00712e4d6b0380a8b14c8114388e72c9c10710",
+      "dirty": true
+    },
+    "frozen_at_unix": 1797240112,
+    "data_sources": {
+      "criteo": "real",
+      "hillstrom": "real"
+    },
+    "replay": "仅支持当前样本回放（预测文件哈希见 model_sha256）"
+  }
+}

@@ -8,18 +8,19 @@
 | Criteo 数据 | criteo-research-uplift-v2.1.csv.gz，加载 1,000,000 / 13,979,592 行（抽样比例 7.2%） |
 | Hillstrom 数据 | 64,000 行，三臂 RCT |
 | 主目标 / 消融目标 | `visit` / `conversion` |
-| 切分 | Train / Valid / Test = 60% / 20% / 20%，分层键 `treatment*2 + visit` |
+| 切分 | Train / Model Valid / Policy Valid / Test = 60% / 10% / 10% / 20%，分层键 `treatment*2 + visit` |
+| 冻结策略 | run_id `dev-5289ba59406d`，decision_sha256 `a27aca2318ab28e2…`（`frozen_policy.json`） |
 | 随机种子 | 42 |
 | 硬件 | arm64，10 核，内存 16.0 GiB，Python 3.12.16，LightGBM 4.7.0，econml 0.17.1 |
-| 全流程耗时 | 6.9 分钟（各阶段见 `run_meta.json`） |
+| 全流程耗时 | 21.7 分钟（各阶段见 `run_meta.json`） |
 
 ## 0. 结论摘要
 
-1. **随机化可信，但有可度量的轻微不平衡**：P(T=1) = 0.8500（设计 0.85，SRM p = 1.000）；12 个特征最大 |SMD| = 0.0466（`f3`），全部低于 0.05 门槛，但 7 个特征在 0.001 水平统计显著，交叉拟合倾向得分模型在 Valid 上的 AUC = 0.5112，因此 X / DR / IPW 全部使用估计的 e(X) 而非常数 0.85。
+1. **随机化可信，但有可度量的轻微不平衡**：P(T=1) = 0.8500（设计 0.85，SRM p = 1.000）；12 个特征最大 |SMD| = 0.0466（`f3`），全部低于 0.05 门槛，但 7 个特征在 0.001 水平统计显著，交叉拟合倾向得分模型在 Model Valid 上的 AUC = 0.5080，因此 X / DR / IPW 全部使用估计的 e(X) 而非常数 0.85。
 2. **ITT 远小于 LATE，且朴素口径偏高**：处理组实际曝光率只有 3.60%。按 e(X) 校正子实验拼接后，visit 的 ITT = 0.709 pp（95% CI [0.594, 0.824] pp），LATE = 20.11 pp（[16.86, 23.37] pp）；朴素组间差口径分别为 1.034 pp 与 28.75 pp，高出约 46%。全报告的效应量均采用加权口径。
-3. **模型对比**：按 Valid Qini 选出的冠军是 **DragonNet**（Valid Qini 0.0992）；Test 上 Qini 最高的是 **S-Learner**（0.0987）。配对 Bootstrap（500 次，Holm 校正）下，冠军显著优于：无；显著劣于：无；与 Response 模型、S-Learner、T-Learner、X-Learner、DR-Learner、IPW-TO、Causal Forest 的差异不显著。
-4. **对“错误业务基线”**：冠军相对 Response 模型的 ΔQini = -0.0101（95% CI [-0.0346, 0.0128]，Holm p = 1.000，不显著）。优势集中在预算最紧的头部（5.1 节，e(X) 加权）：触达 10% 时冠军带来 1,265 次增量访问，Response 模型 1,047 次（+21%）；触达 30% 时两者为 1,334 vs 1,560（-14%），随机投放只有 449 次。
-5. **上线预期**：同为 30% 预算，冠军策略相对响应模型策略的人群访问率相对变化 = -1.46%（绝对差 95% CI [-0.198, +0.060] pp）；预算扫描中相对提升最大的是 10% 预算（+1.55%，CI 含 0）。CUPED（cupac_response_score）可把方差 / 样本量降低 33.4%。
+3. **模型对比**：02b 按 Model Valid Qini 冻结的冠军是 **Causal Forest**（Model Valid Qini 0.0990）；Test 上 Qini 最高的是 **S-Learner**（0.0990）。配对 Bootstrap（500 次，Holm 校正）下，冠军显著优于：无；显著劣于：无；与 Response 模型、S-Learner、T-Learner、X-Learner、DR-Learner、IPW-TO、DragonNet 的差异不显著。
+4. **对“错误业务基线”**：冠军相对 Response 模型的 ΔQini = -0.0117（95% CI [-0.0321, 0.0085]，Holm p = 1.000，不显著）。在冻结的 30% 预算下（5.1 节，e(X) 加权），冠军带来 1,330 次增量访问，Response 模型 1,575 次（-15.6%），随机投放 456 次；其余预算见 5.1 节前沿（探索性）。
+5. **主结果（冻结策略）**：按冻结的 30% 触达预算（ab.policy_budget_frac），冠军策略与响应模型策略的全体访问率差为 -0.090 pp（95% CI [-0.196, +0.016] pp，相对 -1.89%），区间跨 0，证据不足以确认提升。探索性扫描（10%、20%、30%、50%）中相对差最大的是 10% 预算（+0.045 pp，相对 +1.00%，CI 含 0）；它是在 Test 上从多个预算里挑出的最大值，幅度存在选择偏差，只能作为冻结策略后独立复验的候选。CUPAC 协变量（cupac_response_score）在 Policy Valid 上选定，按其估计的方差缩减 33.2% 规划样本量（Test 实际缩减 33.4%）。
 
 ## 1. RCT 随机化审计（`01_rct_audit_and_split.py` → `rct_audit.json`）
 
@@ -74,41 +75,42 @@ SRM 卡方检验（期望 0.85 / 0.15）：χ² = 0.000，p = 1.000。对照组�
 | 切分 | 样本数 | P(T=1) | visit 率 | conversion 率 | SRM p |
 |---|---|---|---|---|---|
 | train | 600,000 | 0.8500 | 4.699% | 0.283% | 1.000 |
-| valid | 200,000 | 0.8500 | 4.699% | 0.311% | 1.000 |
+| model_valid | 100,000 | 0.8500 | 4.699% | 0.319% | 1.000 |
+| policy_valid | 100,000 | 0.8500 | 4.699% | 0.303% | 1.000 |
 | test | 200,000 | 0.8500 | 4.700% | 0.299% | 1.000 |
 
 三段处理比例与全体的最大偏差 0.00e+00，visit 率最大偏差 3.00e-06；`assert_disjoint_splits` 校验三段零重叠且恰好覆盖全部样本。
 
 ## 2. 模型训练（`02_baseline_vs_uplift.py` → `model_training.json`）
 
-- **统一底座**：LightGBM，在 Train 的 600,000 行分层子样本上拟合 P(Y|X,T)，按 Valid logloss 从 6 组网格中选出 `{'num_leaves': 31, 'min_child_samples': 1000}`（最佳迭代 138）。所有学习器共用这组树参数，迭代数各自在 Valid 上早停，Test 不参与。
-- **交叉拟合 nuisance**：5 折 OOF 拟合 μ0、μ1、e，耗时 37 秒。e(X) 的 OOF 均值 0.8500，范围 [0.8144, 0.9264]，被裁剪比例 0.000%；Valid AUC 0.5112。
+- **统一底座**：LightGBM，在 Train 的 600,000 行分层子样本上拟合 P(Y|X,T)，按 Model Valid logloss 从 6 组网格中选出 `{'num_leaves': 31, 'min_child_samples': 1000}`（最佳迭代 139）。所有学习器共用这组树参数，迭代数各自在 Model Valid 上早停，Policy Valid 与 Test 不参与。
+- **交叉拟合 nuisance**：5 折 OOF 拟合 μ0、μ1、e，耗时 32 秒。e(X) 的 OOF 均值 0.8500，范围 [0.8146, 0.9207]，被裁剪比例 0.000%；Model Valid AUC 0.5080。
 - **防同样本过拟合**：X-Learner 的 D1 = Y − μ0⁽⁻ᵏ⁾(X)、D0 = μ1⁽⁻ᵏ⁾(X) − Y，DR 的 AIPW 伪结果、IPW-TO 的 Y* 全部用 OOF 预测构造（`tests/test_meta_learners.py` 用纯噪声验证 OOF 预测与自身标签无关）。
 - **Response 模型的定位**：只在处理组上拟合 P(Y=1 | X, T=1)，模拟业务中最常见的“按历史已触达用户的转化率打分、从高到低投放”的基线。它回答的是“谁会访问”而不是“谁会因为广告才访问”，作为对照用来量化把预算花在自然转化人群上的浪费。
-- **DragonNet（PyTorch）**：共享表征 3×200（LayerNorm + ELU + Dropout 0.1）→ Q0 / Q1 / 倾向得分三头，损失 = BCE(结果) + 1.0·BCE(倾向) + 1.0·靶向正则（可学习 ε 与 clever covariate H = t/ê − (1−t)/(1−ê)，ê 裁剪 [0.05, 0.95]）。特征分位截断与标准化只在 Train 上拟合；AdamW + 余弦退火，批大小 8192，按 Valid Qini 早停（最多 20 轮、耐心 4）。设备 `mps`，共 145,004 个参数，跑了 6 轮、最佳在第 2 轮，训练 8 秒，Test 批量推理 1,877,865 条/秒。各轮 Valid Qini 在 0.0858–0.0992 之间波动，早停取的是这条噪声曲线的最大值，所以它的 Valid Qini 本身偏乐观，Test 上的表现才是可比的。
+- **DragonNet（PyTorch）**：共享表征 3×200（LayerNorm + ELU + Dropout 0.1）→ Q0 / Q1 / 倾向得分三头，损失 = BCE(结果) + 1.0·BCE(倾向) + 1.0·靶向正则（可学习 ε 与 clever covariate H = t/ê − (1−t)/(1−ê)，ê 裁剪 [0.05, 0.95]）。特征分位截断与标准化只在 Train 上拟合；AdamW + 余弦退火，批大小 8192，按 Model Valid 上的训练损失 早停（最多 20 轮、耐心 4）。设备 `mps`，共 145,004 个参数，跑了 20 轮、最佳在第 18 轮，训练 26 秒，Test 批量推理 1,881,740 条/秒。各轮 Model Valid Qini 在 0.0791–0.1026 之间波动；早停看的是损失而不是 Qini，冠军选择用的 Model Valid Qini 不再是这条噪声曲线上被挑出的最大值。
 
 | 模型 | 拟合秒数 | Valid Qini | Test τ̂ 标准差 | τ̂<0 占比 | τ̂ 唯一值数 |
 |---|---|---|---|---|---|
-| Response 模型 | 3.1 | 0.0851 | 0.1223 | 0.0% | 60,528 |
-| S-Learner | 3.6 | 0.0865 | 0.0209 | 12.9% | 63,053 |
-| T-Learner | 4.4 | 0.0817 | 0.0281 | 46.4% | 67,930 |
-| X-Learner | 6.1 | 0.0903 | 0.0193 | 9.6% | 76,535 |
-| DR-Learner | 4.4 | 0.0802 | 0.0215 | 2.7% | 26,329 |
-| IPW-TO | 4.2 | 0.0633 | 0.0183 | 2.2% | 17,944 |
-| Causal Forest | 29.4 | 0.0932 | 0.0162 | 10.0% | 93,832 |
-| DragonNet | 8.3 | 0.0992 | 0.0211 | 41.3% | 192,183 |
+| Response 模型 | 3.3 | 0.0836 | 0.1225 | 0.0% | 61,761 |
+| S-Learner | 3.5 | 0.0857 | 0.0211 | 12.9% | 63,411 |
+| T-Learner | 4.8 | 0.0810 | 0.0285 | 36.9% | 69,456 |
+| X-Learner | 6.7 | 0.0865 | 0.0232 | 24.4% | 78,270 |
+| DR-Learner | 3.9 | 0.0689 | 0.0223 | 3.0% | 26,739 |
+| IPW-TO | 3.5 | 0.0581 | 0.0244 | 3.1% | 23,792 |
+| Causal Forest | 27.1 | 0.0990 | 0.0162 | 10.0% | 93,805 |
+| DragonNet | 25.9 | 0.0956 | 0.0240 | 5.7% | 194,597 |
 
-S-Learner 中 `treatment` 只占全部分裂的 3.0%（效应只能靠少数分裂表达，τ̂ 被压向 0）；T-Learner 的 τ̂ 标准差 0.0281、τ̂<0 占比 46.4%，在 7 个 uplift 模型中分别排第 1 和第 1 高——其 μ0 只用 15% 的对照组样本拟合（90,000 行，早停于第 89 轮；μ1 为 510,000 行），两个独立模型的误差直接相减，放大了方差。
+S-Learner 中 `treatment` 只占全部分裂的 3.0%（效应只能靠少数分裂表达，τ̂ 被压向 0）；T-Learner 的 τ̂ 标准差 0.0285、τ̂<0 占比 36.9%，在 7 个 uplift 模型中分别排第 1 和第 1 高——其 μ0 只用 15% 的对照组样本拟合（90,000 行，早停于第 97 轮；μ1 为 510,000 行），两个独立模型的误差直接相减，放大了方差。
 
 **因果森林子样本策略**：Train 共 600,000 行，按 (T, Y) 分层子抽样 200,000 行（33.3%）拟合 `CausalForestDML`（200 棵树，honest，min_samples_leaf = 100，nuisance 为同一套 LightGBM，3 折交叉拟合）。耗时-样本量曲线：
 
 | 训练行数 | 拟合秒数 | 每万行秒数 |
 |---|---|---|
-| 50,000 | 7.7 | 1.53 |
-| 100,000 | 18.5 | 1.85 |
-| 200,000 | 29.4 | 1.47 |
+| 50,000 | 6.7 | 1.34 |
+| 100,000 | 13.6 | 1.36 |
+| 200,000 | 27.1 | 1.35 |
 
-其余 LightGBM 元学习器在全部 600,000 行上的拟合耗时为 3–6 秒。
+其余 LightGBM 元学习器在全部 600,000 行上的拟合耗时为 3–7 秒。
 
 ## 3. 离线评估（`03_evaluation_and_bootstrap.py` → `evaluation_summary.json`）
 
@@ -120,26 +122,26 @@ S-Learner 中 `treatment` 只占全部分裂的 3.0%（效应只能靠少数分�
 - `decile_spearman`：corr(分位靠前程度, 分位内 e(X) 加权实测 uplift)，+1 = 完美单调
 - `weighting`：排序指标 Qini/AUUC 为未加权主口径（3.3 节给出 e(X) 加权版）；效应量指标 Uplift@K / 分位表 / Uplift@20% Bootstrap 为 e(X) 加权
 
-冠军只按 **Valid** Qini 选择（max Valid Qini among uplift models），Test 只用于最终评估。Test 共 200,000 行，e(X) 加权 ATE = 0.825 pp（朴素组间差 1.035 pp）。
+冠军由 02b 冻结（02b 冻结：Model Valid 上 Qini 最高的候选），冻结并校验指纹后 Test 才参与计算。Test 共 200,000 行，e(X) 加权 ATE = 0.836 pp（朴素组间差 1.035 pp）。
 
 ### 3.1 主目标 `visit`：全模型对照（Test）
 
-| 模型（按 Test Qini 排序） | Valid Qini | Test Qini [95% CI] | AUUC ×1000 | Uplift@20%，e(X) 加权 [95% CI] | 分位 Spearman（加权） | 负 / 显著负分位 | 冠军−该模型 ΔQini（Holm p） |
+| 模型（按 Test Qini 排序） | Model Valid Qini | Test Qini [95% CI] | AUUC ×1000 | Uplift@20%，e(X) 加权 [95% CI] | 分位 Spearman（加权） | 负 / 显著负分位 | 冠军−该模型 ΔQini（Holm p） |
 |---|---|---|---|---|---|---|---|
-| S-Learner | 0.0865 | **0.0987** [0.0762, 0.1230] | 9.316 | 3.84 pp [2.84, 4.92] | +0.915 | 1 / 0 | -0.0207（0.447） |
-| DR-Learner | 0.0802 | **0.0937** [0.0715, 0.1181] | 9.103 | 3.58 pp [2.76, 4.57] | +0.964 | 1 / 0 | -0.0157（0.790） |
-| Response 模型 | 0.0851 | **0.0881** [0.0645, 0.1132] | 8.876 | 4.02 pp [2.93, 5.17] | +0.564 | 3 / 0 | -0.0101（1.000） |
-| X-Learner | 0.0903 | **0.0831** [0.0595, 0.1098] | 8.658 | 3.42 pp [2.40, 4.44] | +0.479 | 2 / 0 | -0.0051（1.000） |
-| T-Learner | 0.0817 | **0.0783** [0.0545, 0.1019] | 8.453 | 3.61 pp [2.66, 4.57] | +0.212 | 3 / 0 | -0.0003（1.000） |
-| ★ DragonNet | 0.0992 | **0.0780** [0.0521, 0.1056] | 8.436 | 3.16 pp [2.18, 4.19] | +0.297 | 2 / 0 | — |
-| Causal Forest | 0.0932 | **0.0777** [0.0537, 0.1018] | 8.427 | 3.22 pp [2.30, 4.20] | +0.370 | 2 / 0 | +0.0004（1.000） |
-| IPW-TO | 0.0633 | **0.0722** [0.0498, 0.0968] | 8.183 | 3.03 pp [2.20, 4.05] | +0.207 | 0 / 0 | +0.0058（1.000） |
+| S-Learner | 0.0857 | **0.0990** [0.0764, 0.1233] | 9.327 | 3.84 pp [2.84, 4.94] | +0.915 | 1 / 0 | -0.0226（0.307） |
+| DragonNet | 0.0956 | **0.0891** [0.0665, 0.1162] | 8.909 | 3.59 pp [2.66, 4.66] | +0.794 | 2 / 0 | -0.0127（0.766） |
+| Response 模型 | 0.0836 | **0.0881** [0.0645, 0.1132] | 8.876 | 4.02 pp [2.94, 5.17] | +0.564 | 3 / 0 | -0.0117（1.000） |
+| DR-Learner | 0.0689 | **0.0828** [0.0612, 0.1073] | 8.643 | 3.30 pp [2.44, 4.25] | +0.432 | 1 / 0 | -0.0064（1.000） |
+| ★ Causal Forest | 0.0990 | **0.0764** [0.0530, 0.1004] | 8.375 | 3.28 pp [2.31, 4.25] | +0.479 | 1 / 0 | — |
+| X-Learner | 0.0865 | **0.0757** [0.0510, 0.1023] | 8.343 | 3.22 pp [2.30, 4.26] | +0.503 | 1 / 0 | +0.0007（1.000） |
+| T-Learner | 0.0810 | **0.0745** [0.0497, 0.0982] | 8.295 | 3.52 pp [2.60, 4.48] | +0.212 | 3 / 0 | +0.0019（1.000） |
+| IPW-TO | 0.0581 | **0.0693** [0.0464, 0.0955] | 8.066 | 2.95 pp [2.08, 3.93] | +0.345 | 0 / 0 | +0.0071（1.000） |
 
-AUUC 的随机基线 = ATE/2 = 5.174（×1000）。★ 为 Valid 选出的冠军。
+AUUC 的随机基线 = ATE/2 = 5.174（×1000）。★ 为 Model Valid 上冻结的冠军。
 
-**尾部分位（Sleeping Dogs）检查**：所有模型的 10 个分位都没有显著为负的实测 uplift；冠军最末分位为 0.829 pp。
+**尾部分位（Sleeping Dogs）检查**：所有模型的 10 个分位都没有显著为负的实测 uplift；冠军最末分位为 0.596 pp。
 
-**并列得分的处理**：DR-Learner 最大的并列得分组占 Test 的 40.4%、IPW-TO 最大的并列得分组占 Test 的 57.5%（伪结果回归早停很早，大片样本落在同一组叶子）。Qini、Uplift@K 与分位表都把跨越切点的并列组按比例分摊（等价于随机打散的期望）。若按数据原始顺序打破并列，Criteo 文件是多个子实验拼接而成、行序本身携带效应差异，会在尾部分位“制造”出虚假的显著负效应——这个陷阱在开发中真实出现过，`tests/test_uplift_metrics.py::test_deciles_and_uplift_at_k_ignore_row_order_within_ties` 专门覆盖。
+**并列得分的处理**：DR-Learner 最大的并列得分组占 Test 的 40.4%、IPW-TO 最大的并列得分组占 Test 的 40.0%（伪结果回归早停很早，大片样本落在同一组叶子）。Qini、Uplift@K 与分位表都把跨越切点的并列组按比例分摊（等价于随机打散的期望）。若按数据原始顺序打破并列，Criteo 文件是多个子实验拼接而成、行序本身携带效应差异，会在尾部分位“制造”出虚假的显著负效应——这个陷阱在开发中真实出现过，`tests/test_uplift_metrics.py::test_deciles_and_uplift_at_k_ignore_row_order_within_ties` 专门覆盖。
 
 ![curves](../artifacts/dev/qini_auuc_curves_test.png)
 
@@ -151,99 +153,96 @@ AUUC 的随机基线 = ATE/2 = 5.174（×1000）。★ 为 Valid 选出的冠军
 
 | 对比 | ΔQini [95% CI] | p | ΔUplift@20% | p |
 |---|---|---|---|---|
-| X-Learner − T-Learner | +0.0048 [-0.0114, 0.0227] | 0.599 | -0.196 pp | 0.487 |
-| DR-Learner − IPW-TO | +0.0215 [0.0032, 0.0398] | 0.032 | +0.553 pp | 0.044 |
-| T-Learner − S-Learner | -0.0204 [-0.0396, -0.0033] | 0.028 | -0.225 pp | 0.315 |
-| DragonNet − Response 模型 | -0.0101 [-0.0346, 0.0128] | 0.375 | -0.856 pp | 0.016 |
-| DragonNet − X-Learner | -0.0051 [-0.0259, 0.0123] | 0.567 | -0.255 pp | 0.387 |
+| X-Learner − T-Learner | +0.0011 [-0.0162, 0.0208] | 0.918 | -0.295 pp | 0.275 |
+| DR-Learner − IPW-TO | +0.0135 [-0.0059, 0.0305] | 0.152 | +0.349 pp | 0.208 |
+| T-Learner − S-Learner | -0.0244 [-0.0422, -0.0061] | 0.012 | -0.324 pp | 0.176 |
+| Causal Forest − Response 模型 | -0.0117 [-0.0321, 0.0085] | 0.224 | -0.743 pp | 0.024 |
+| DragonNet − X-Learner | +0.0134 [-0.0072, 0.0316] | 0.144 | +0.364 pp | 0.212 |
 
-- **X vs T（不平衡下的稳健性）**：ΔQini = +0.0048，p = 0.599，不显著。在本数据规模下，X-Learner 相对 T-Learner 的优势没有达到统计显著。
-- **DR vs IPW-TO（方差）**：ΔQini = +0.0215，p = 0.032，显著。IPW 伪结果对对照组响应者的权重为 1/(1−e) ≈ 6.7，方差远大于 DR（Train 上 Y* 标准差 0.58，DR 伪结果 0.47）。
-- **T vs S**：ΔQini = -0.0204，p = 0.028，显著。
-- **DragonNet vs X-Learner（深度因果网络 vs 树模型元学习器）**：ΔQini = -0.0051 [-0.0259, 0.0123]，p = 0.567；ΔUplift@20% = -0.255 pp（p = 0.387）——DragonNet 与 X-Learner 打平（差异不显著），Test Qini 排第 6 / 8。代价上，DragonNet 训练 8 秒（`mps`），X-Learner 在 CPU 上 6 秒（另加共享的交叉拟合 nuisance 37 秒）。
+- **X vs T（不平衡下的稳健性）**：ΔQini = +0.0011，p = 0.918，不显著。在本数据规模下，X-Learner 相对 T-Learner 的优势没有达到统计显著。
+- **DR vs IPW-TO（方差）**：ΔQini = +0.0135，p = 0.152，不显著。IPW 伪结果对对照组响应者的权重为 1/(1−e) ≈ 6.7，方差远大于 DR（Train 上 Y* 标准差 0.58，DR 伪结果 0.47）。
+- **T vs S**：ΔQini = -0.0244，p = 0.012，显著。
+- **DragonNet vs X-Learner（深度因果网络 vs 树模型元学习器）**：ΔQini = +0.0134 [-0.0072, 0.0316]，p = 0.144；ΔUplift@20% = +0.364 pp（p = 0.212）——DragonNet 与 X-Learner 打平（差异不显著），Test Qini 排第 2 / 8。代价上，DragonNet 训练 26 秒（`mps`），X-Learner 在 CPU 上 7 秒（另加共享的交叉拟合 nuisance 32 秒）。
 
 ### 3.3 稳健性：倾向得分加权 Qini
 
 | 模型 | 原始 Qini | e(X) 加权 Qini |
 |---|---|---|
-| Response 模型 | 0.0881 | 0.0772 |
-| S-Learner | 0.0987 | 0.0879 |
-| T-Learner | 0.0783 | 0.0656 |
-| X-Learner | 0.0831 | 0.0695 |
-| DR-Learner | 0.0937 | 0.0820 |
-| IPW-TO | 0.0722 | 0.0620 |
-| Causal Forest | 0.0777 | 0.0643 |
-| DragonNet | 0.0780 | 0.0597 |
+| Response 模型 | 0.0881 | 0.0776 |
+| S-Learner | 0.0990 | 0.0886 |
+| T-Learner | 0.0745 | 0.0624 |
+| X-Learner | 0.0757 | 0.0627 |
+| DR-Learner | 0.0828 | 0.0721 |
+| IPW-TO | 0.0693 | 0.0568 |
+| Causal Forest | 0.0764 | 0.0638 |
+| DragonNet | 0.0891 | 0.0770 |
 
-加权前后模型排名的 Spearman 相关 = 0.929，冠军（在 uplift 模型中按 Test Qini）不变。1.2 节的轻微不平衡没有改变冠军结论。
+加权前后模型排名的 Spearman 相关 = 0.976，冠军（在 uplift 模型中按 Test Qini）不变。1.2 节的轻微不平衡没有改变冠军结论。
 
 ### 3.4 消融：稀疏 `conversion` 目标的方差挑战
 
-| 模型 | Valid Qini | Test Qini（conversion）[95% CI] | CI 宽度（visit） | CI 宽度（conversion） | 倍数 |
+| 模型 | Model Valid Qini | Test Qini（conversion）[95% CI] | CI 宽度（visit） | CI 宽度（conversion） | 倍数 |
 |---|---|---|---|---|---|
-| Response 模型 | 0.0606 | 0.2798 [0.1575, 0.4119] | 0.0488 | 0.2544 | 5.2× |
-| S-Learner | 0.0416 | 0.2574 [0.1353, 0.3897] | 0.0468 | 0.2544 | 5.4× |
-| T-Learner | 0.0235 | 0.2157 [0.1088, 0.3329] | 0.0473 | 0.2241 | 4.7× |
-| X-Learner | 0.0603 | 0.2425 [0.1300, 0.3671] | 0.0504 | 0.2370 | 4.7× |
-| DR-Learner | 0.0023 | 0.2088 [0.0878, 0.3287] | 0.0466 | 0.2409 | 5.2× |
-| IPW-TO | -0.0537 | 0.0621 [-0.0303, 0.1547] | 0.0469 | 0.1850 | 3.9× |
-| ★ DragonNet | 0.0616 | 0.2844 [0.1579, 0.4182] | 0.0536 | 0.2602 | 4.9× |
+| Response 模型 | 0.1016 | 0.2798 [0.1575, 0.4119] | 0.0487 | 0.2544 | 5.2× |
+| S-Learner | 0.0593 | 0.2574 [0.1353, 0.3898] | 0.0468 | 0.2545 | 5.4× |
+| T-Learner | 0.0741 | 0.2243 [0.1150, 0.3449] | 0.0485 | 0.2299 | 4.7× |
+| X-Learner | 0.0680 | 0.2616 [0.1409, 0.3816] | 0.0513 | 0.2407 | 4.7× |
+| DR-Learner | 0.0696 | 0.1751 [0.0599, 0.2978] | 0.0461 | 0.2380 | 5.2× |
+| IPW-TO | 0.0744 | 0.1971 [0.0852, 0.3189] | 0.0491 | 0.2337 | 4.8× |
+| ★ DragonNet | 0.1073 | 0.2655 [0.1481, 0.3909] | 0.0497 | 0.2428 | 4.9× |
 
-`conversion` 基率只有 0.29%，Qini 置信区间平均宽 0.237，是 `visit` 的 4.9 倍；冠军（DragonNet）与其余 6 个模型的差异中，Holm 校正后显著的只有：S-Learner、IPW-TO。这是选择 `visit` 作为主目标的原因。（`conversion` 消融未训练因果森林以节省时间，配置项 `modes.*.secondary_cf`。）
+`conversion` 基率只有 0.29%，Qini 置信区间平均宽 0.242，是 `visit` 的 5.0 倍；冠军（DragonNet）与其余 6 个模型的差异中，Holm 校正后显著更好的：DR-Learner；显著更差的：无。这是选择 `visit` 作为主目标的原因。（`conversion` 消融未训练因果森林以节省时间，配置项 `modes.*.secondary_cf`。）
 
-## 4. 四象限人群画像（`04_segment_profiling.py` → `segment_profile.json`，冠军 DragonNet）
+## 4. 四象限人群画像（`04_segment_profiling.py` → `segment_profile.json`，冠军 Causal Forest）
 
-分群规则：τ̂ < 0 为负增益；τ̂ ≥ 0 按三分位切点 0.0013 / 0.0034 分为低 / 中 / 高。
+分群规则：τ̂ < 0 为负增益；τ̂ ≥ 0 按三分位切点 0.0007 / 0.0038 分为低 / 中 / 高。
 
 | 人群 | 占比 | 预测 τ̂ 均值 | 实测 uplift，e(X) 加权 [95% CI] | 对照组访问率（加权） | 处理组访问率（加权） | 偏离最大的特征 |
 |---|---|---|---|---|---|---|
-| 高增益 | 19.6% | 2.940 pp | 3.238 pp [2.248, 4.229] | 13.10% | 16.34% | f8、f3、f9 |
-| 中增益 | 19.6% | 0.206 pp | 0.079 pp [-0.284, 0.443] | 1.75% | 1.83% | f2、f0、f6 |
-| 低增益 | 19.6% | 0.061 pp | 0.141 pp [-0.132, 0.414] | 0.97% | 1.11% | f8、f9、f0 |
-| 负增益 | 41.3% | -0.106 pp | 0.251 pp [-0.031, 0.533] | 2.24% | 2.49% | f2、f0、f8 |
+| 高增益 | 29.8% | 2.118 pp | 2.214 pp [1.490, 2.938] | 10.71% | 12.93% | f8、f9、f3 |
+| 中增益 | 30.1% | 0.184 pp | 0.213 pp [0.030, 0.396] | 0.66% | 0.87% | f9、f8、f3 |
+| 低增益 | 30.0% | 0.053 pp | 0.009 pp [-0.098, 0.116] | 0.23% | 0.24% | f0、f2、f8 |
+| 负增益 | 10.0% | -0.404 pp | 0.598 pp [-0.298, 1.494] | 5.50% | 6.10% | f8、f9、f0 |
 
 ![seg](../artifacts/dev/segment_uplift.png)
 
 ![heat](../artifacts/dev/segment_feature_heatmap.png)
 
-- **负增益人群（Sleeping Dogs）**：模型预测 τ̂<0 的 41.3% 用户，实测 uplift = 0.251 pp（95% CI [-0.031, 0.533] pp）。实测并不显著为负——在 visit 上**没有发现真正的反感人群**，模型给出的负值主要是估计噪声；对这群人的正确动作是“不值得花钱”而非“必须规避”。
-- **高增益人群**：19.6% 的用户实测 uplift = 3.238 pp，是全体 ATE（1.035 pp）的 3.1 倍。
+- **负增益人群（Sleeping Dogs）**：模型预测 τ̂<0 的 10.0% 用户，实测 uplift = 0.598 pp（95% CI [-0.298, 1.494] pp）。实测并不显著为负——在 visit 上**没有发现真正的反感人群**，模型给出的负值主要是估计噪声；对这群人的正确动作是“不值得花钱”而非“必须规避”。
+- **高增益人群**：29.8% 的用户实测 uplift = 2.214 pp，是全体 ATE（1.035 pp）的 2.1 倍。
 
-经典营销四类型（τ̂ 高三分位 = Persuadables；τ̂<0 = Sleeping Dogs；其余按响应模型得分中位数分为 Sure Things / Lost Causes）：
+描述性四类型（τ̂ 高三分位 = 高预测增益；τ̂<0 = 预测负增益；其余按 μ0(X) 的 Policy Valid 中位数分高 / 低自然响应）。自然响应倾向用交叉拟合的 μ0(X)，不用响应模型得分——后者在处理组上拟合，预测的是触达后的响应；两种潜在结果无法同时观测，因此不把用户直接认定为 Sure Things / Sleeping Dogs，经典名称只作类比：
 
-| 类型 | 占比 | 实测 uplift，e(X) 加权 [95% CI] | 对照组访问率（加权） |
-|---|---|---|---|
-| Persuadables | 19.6% | 3.238 pp [2.248, 4.229] | 13.10% |
-| Sure Things | 26.5% | 0.130 pp [-0.196, 0.456] | 1.91% |
-| Lost Causes | 12.6% | 0.083 pp [-0.071, 0.238] | 0.19% |
-| Sleeping Dogs | 41.3% | 0.251 pp [-0.031, 0.533] | 2.24% |
+| 类型 | 经典类比 | 占比 | 实测 uplift，e(X) 加权 [95% CI] | 对照组访问率（加权） |
+|---|---|---|---|---|
+| 高预测增益 | Persuadables（类比） | 29.8% | 2.214 pp [1.490, 2.938] | 10.71% |
+| 高自然响应、低预测增益 | Sure Things（类比） | 14.6% | 0.268 pp [-0.140, 0.675] | 1.64% |
+| 低自然响应、低预测增益 | Lost Causes（类比） | 45.5% | 0.064 pp [0.017, 0.111] | 0.06% |
+| 预测负增益 | Sleeping Dogs（类比） | 10.0% | 0.598 pp [-0.298, 1.494] | 5.50% |
 
-Persuadables 的对照组访问率 13.10% 高于 Sure Things 的 1.91%：在 Criteo 上，自然访问倾向高的人恰恰也是最容易被广告打动的人，“高响应”与“高增益”大面积重合——这解释了 Response 模型的 Test Qini（0.0881）为何与多数 uplift 模型处在同一水平，只比冠军低 -0.0101。
+高预测增益人群的对照组访问率 10.71% 高于“高自然响应、低预测增益”人群的 1.64%：在 Criteo 上，自然访问倾向高的人也更容易被广告打动，“高响应”与“高增益”大面积重合——这解释了 Response 模型的 Test Qini（0.0881）为何与多数 uplift 模型处在同一水平。
 
-**补贴浪费**：响应模型前 20% 中有 23.7% 落在低 / 负增益人群，14.1% 属于 Sure Things；它与冠军前 20% 的重合度为 67.2%。两者实测 uplift 分别为 4.018 pp 与 3.161 pp。
+**补贴浪费**：响应模型前 20% 中有 18.3% 落在低 / 负增益人群，7.5% 属于“高自然响应、低预测增益”；它与冠军前 20% 的重合度为 68.4%。两者实测 uplift 分别为 4.022 pp 与 3.280 pp。
 
-**可解释归因**：在 Valid 上用深度 3 的决策树拟合冠军 τ̂，Test 上保真度 R² = 0.649，叶子的代理值与叶子实测 uplift 的 Spearman = 0.964。特征重要性前 3：f3、f8、f2。规则：
+**可解释归因**：在 Policy Valid 上用深度 3 的决策树拟合冠军 τ̂，Test 上保真度 R² = 0.663，叶子的代理值与叶子实测 uplift 的 Spearman = 0.829。特征重要性前 3：f3、f9、f8。规则：
 
 ```text
-|--- f3 <= 1.927
-|   |--- f8 <= 3.872
-|   |   |--- value: [0.092]
-|   |--- f8 >  3.872
-|   |   |--- f2 <= 8.214
-|   |   |   |--- value: [0.004]
-|   |   |--- f2 >  8.214
-|   |   |   |--- value: [0.026]
-|--- f3 >  1.927
-|   |--- f3 <= 3.634
-|   |   |--- f8 <= 3.884
-|   |   |   |--- value: [0.041]
-|   |   |--- f8 >  3.884
-|   |   |   |--- value: [0.004]
-|   |--- f3 >  3.634
-|   |   |--- f5 <= 3.564
-|   |   |   |--- value: [0.012]
-|   |   |--- f5 >  3.564
-|   |   |   |--- value: [0.001]
+|--- f3 <= 1.191
+|   |--- f8 <= 3.918
+|   |   |--- value: [0.067]
+|   |--- f8 >  3.918
+|   |   |--- value: [0.020]
+|--- f3 >  1.191
+|   |--- f9 <= 32.537
+|   |   |--- f3 <= 3.147
+|   |   |   |--- value: [0.013]
+|   |   |--- f3 >  3.147
+|   |   |   |--- value: [0.002]
+|   |--- f9 >  32.537
+|   |   |--- f2 <= 8.329
+|   |   |   |--- value: [0.045]
+|   |   |--- f2 >  8.329
+|   |   |   |--- value: [0.016]
 ```
 
 ## 5. 预算优化（`05_budget_optimization.py` → `budget_optimization.json`）
@@ -252,75 +251,102 @@ Persuadables 的对照组访问率 13.10% 高于 Sure Things 的 1.91%：在 Cri
 
 口径：触达人群内 e(X) 加权、各臂自归一化的组间差 × 触达人数；并列得分按比例分摊；V×C 的 Valid 校准与 ATE 同样加权。
 
-| 触达比例 | Random：增量 [CI] / ROI / iCAC | Response：增量 [CI] / ROI / iCAC | DragonNet：增量 [CI] / ROI / iCAC |
+| 触达比例 | Random：增量 [CI] / ROI / iCAC | Response：增量 [CI] / ROI / iCAC | Causal Forest：增量 [CI] / ROI / iCAC |
 |---|---|---|---|
-| 10% | 188 [34, 343] / +41% / 2.124 | 1,047 [670, 1,423] / +685% / 0.382 | 1,265 [931, 1,598] / +849% / 0.316 |
-| 20% | 317 [93, 542] / +19% / 2.520 | 1,607 [1,170, 2,044] / +503% / 0.498 | 1,264 [875, 1,654] / +374% / 0.633 |
-| 30% | 449 [175, 723] / +12% / 2.673 | 1,560 [1,096, 2,023] / +290% / 0.769 | 1,334 [922, 1,745] / +233% / 0.900 |
-| 40% | 464 [142, 786] / -13% / 3.449 | 1,603 [1,127, 2,080] / +201% / 0.998 | 1,357 [935, 1,779] / +154% / 1.179 |
-| 50% | 682 [326, 1,037] / +2% / 2.934 | 1,588 [1,103, 2,072] / +138% / 1.260 | 1,382 [948, 1,815] / +107% / 1.448 |
-| 70% | 933 [512, 1,354] / -0% / 3.001 | 1,620 [1,128, 2,112] / +74% / 1.728 | 1,459 [1,019, 1,899] / +56% / 1.919 |
-| 100% | 1,651 [1,154, 2,148] / +24% / 2.423 | 1,651 [1,154, 2,148] / +24% / 2.423 | 1,651 [1,154, 2,148] / +24% / 2.423 |
+| 10% | 190 [36, 344] / +43% / 2.101 | 1,043 [667, 1,420] / +682% / 0.383 | 1,216 [873, 1,559] / +812% / 0.329 |
+| 20% | 322 [98, 546] / +21% / 2.486 | 1,609 [1,172, 2,046] / +503% / 0.497 | 1,312 [907, 1,717] / +392% / 0.610 |
+| 30% | 456 [182, 729] / +14% / 2.634 | 1,575 [1,112, 2,039] / +294% / 0.762 | 1,330 [898, 1,762] / +232% / 0.902 |
+| 40% | 473 [152, 794] / -11% / 3.383 | 1,614 [1,138, 2,089] / +203% / 0.992 | 1,369 [924, 1,814] / +157% / 1.169 |
+| 50% | 692 [338, 1,047] / +4% / 2.888 | 1,608 [1,124, 2,092] / +141% / 1.244 | 1,438 [986, 1,890] / +116% / 1.390 |
+| 70% | 948 [528, 1,369] / +2% / 2.952 | 1,641 [1,150, 2,132] / +76% / 1.706 | 1,544 [1,087, 2,001] / +65% / 1.813 |
+| 100% | 1,673 [1,177, 2,169] / +25% / 2.391 | 1,673 [1,177, 2,169] / +25% / 2.391 | 1,673 [1,177, 2,169] / +25% / 2.391 |
 
 ![frontier](../artifacts/dev/budget_frontier_criteo.png)
 
-净收益最大的触达比例：Random 100%（净收益 952，ROI +24%）；Response 模型 20%（净收益 4,021，ROI +503%）；DragonNet 10%（净收益 3,395，ROI +849%）。
+净收益最大的触达比例：Random 100%（净收益 1,019，ROI +25%）；Response 模型 20%（净收益 4,027，ROI +503%）；Causal Forest 10%（净收益 3,248，ROI +812%）。
 
-若沿用未加权组间差，30% 预算下冠军的增量 / N 会从 0.667 pp 变为 0.839 pp（+26%），增量数与 ROI 都会被高估；本节已改用加权口径，并在第 6 节与策略价值估计做交叉断言。
+若沿用未加权组间差，30% 预算下冠军的增量 / N 会从 0.665 pp 变为 0.803 pp（+21%），增量数与 ROI 都会被高估；本节已改用加权口径，并在第 6 节与策略价值估计做交叉断言。
 
-**V × C 敏感性**：冠军 τ̂ 先在 Valid 上分箱 + PAVA 校准为真实 uplift（e(X) 加权组间差），决策规则“V·τ̂ > C 才触达”。36 个 (V, C) 组合中有 29 个优于最优一刀切策略；最大提升出现在 V=8.0, C=0.08（每千人 +34.59，触达 20%），最差为 V=8.0, C=0.005（每千人 -8.69）。
-一刀切策略的盈亏平衡点是 C/V = 全量加权 ATE = 0.825%（低于它全投更好，高于它全不投更好）。C/V 在平衡点 0.5–2 倍以内的 15 个组合，精准触达平均每千人多赚 15.09；其余 21 个组合平均 2.30——成本远低于平衡点时全投已接近最优，远高于时几乎没人值得投，模型的价值集中在平衡点附近。
+**V × C 敏感性**：冠军 τ̂ 先在 Policy Valid 上分箱 + PAVA 校准为真实 uplift（02b 冻结）（e(X) 加权组间差），决策规则“V·τ̂ > C 才触达”。36 个 (V, C) 组合中有 25 个优于最优一刀切策略；最大提升出现在 V=8.0, C=0.08（每千人 +36.42，触达 20%），最差为 V=8.0, C=0.005（每千人 -7.01）。
+一刀切策略的盈亏平衡点是 C/V = 全量加权 ATE = 0.836%（低于它全投更好，高于它全不投更好）。C/V 在平衡点 0.5–2 倍以内的 16 个组合，精准触达平均每千人多赚 14.93；其余 20 个组合平均 1.71——成本远低于平衡点时全投已接近最优，远高于时几乎没人值得投，模型的价值集中在平衡点附近。
 
 ![vc](../artifacts/dev/sensitivity_criteo_value_cost.png)
 
-### 5.2 Hillstrom 多臂线性规划（毛利率 0.3，邮件成本 {'Mens E-Mail': 0.12, 'Womens E-Mail': 0.06}）
+### 5.2 Hillstrom 多臂线性规划（毛利率 [True, True, True, True, True, False, False, False, False, True, False, True, False, True, True, False, False, True, False, False, True, False, True, False, False, True, False, True, False, True, False, True, True, True, True, True, False, True, False, True, True, True, False, True, True, False, True, False, True, True, True, True, False, True, False, True, True, True, True, False, True, True, True, True, True, True, False, True, True, True, True, True, True, True, True, True, False, True, True, True, True, True, True, False, True, False, False, True, False, True, True, True, True, True, False, True, False, True, True, False, True, False, True, True, True, False, True, False, False, True, False, False, False, True, True, True, False, True, True, False, True, True, False, False, True, True, True, True, True, True, True, True, False, True, True, True, True, True, True, True, True, True, True, True, True, True, False, True, True, False, True, True, True, True, False, True, True, True, False, False, True, True, True, True, True, False, True, True, False, True, True, True, False, False, True, True, True, False, True, True, True, True, True, False, True, True, True, True, True, False, True, False, False, False, True, False, False, True, True, True, False, True, True, False, True, True, True, False, True, True, True, False, True, False, True, False, False, True, True, False, True, True, True, False, False, True, True, True, False, True, False, True, True, True, False, True, True, True, False, True, False, True, True, True, True, True, True, True, True, True, True, True, True, True, False, True, True, False, False, False, True, True, False, False, False, True, True, False, True, True, True, False, True, False, True, False, True, True, True, False, False, True, True, False, False, True, True, True, True, True, False, True, True, True, False, True, False, True, False, True, True, False, True, True, False, False, True, True, True, True, True, True, True, True, False, True, True, False, False, False, False, False, True, False, True, False, True, True, True, True, True, True, False, False, True, True, False, False, True, True, True, True, False, True, True, False, False, False, True, True, True, True, True, False, False, True, True, False, True, True, False, False, True, True, True, True, True, True, True, False, True, True, False, True, False, False, True, True, True, True, True, True, True, True, False, False, True, False, True, True, False, True, True, False, True, False, True, False, True, True, True, True, False, True, False, True, True, False, True, False, False, True, True, True, True, True, False, False, False, True, True, True, False, True, True, True, False, False, True, True, True, True, True, False, False, True, True, True, False, False, True, True, True, True, True, True, True, False, False, True, False, True, False, True, False, False, True, False, True, True, False, True, True, True, False, True, False, True, True, False, False, True, True, True, True, True, True, True, True, True, False, True, False, True, True, False, False, False, False, True, True, True, False, True, False, True, True, False, True, True, False, True, True, False, False, True, True, False, True, False, True, False, True, True, True, True, True, True, True, True, True, True, True, True, False, True, True, False, True, False, True, False, True, False, True, True, True, True, True, False, True, True, False, True, True, True, True, False, False, True, True, True, True, False, False, True, True, False, True, False, True, True, False, True, False, True, False, True, False, True, False, True, True, True, True, False, True, False, False, False, True, True, True, True, True, True, True, False, True, False, True, True, False, False, False, True, True, False, True, False, True, True, True, True, True, True, False, True, True, True, True, True, True, True, True, True, False, True, False, True, True, True, True, True, True, True, True, True, False, True, True, True, False, False, False, True, False, True, True, True, False, True, False, True, True, False, True, False, True, True, False, False, True, True, True, False, False, False, True, True, True, True, True, False, True, True, False, True, False, True, False, True, True, False, False, True, False, True, False, True, True, True, False, False, False, True, True, True, False, True, True, True, True, True, False, True, True, True, True, False, True, False, True, False, True, False, False, True, False, True, False, True, True, True, True, True, True, True, True, False, True, True, False, False, True, True, True, False, True, True, False, True, True, False, False, True, True, True, True, True, True, False, False, False, False, True, True, False, False, False, False, False, True, False, False, True, False, False, True, True, True, True, True, False, True, True, True, True, False, True, True, True, True, True, True, True, True, True, False, True, False, False, True, True, True, False, False, False, False, True, True, True, True, False, True, True, False, True, False, True, True, False, True, True, False, False, True, True, True, False, True, True, False, True, False, False, True, True, True, True, False, True, True, True, True, True, False, True, True, True, False, False, False, True, False, True, False, False, False, False, True, True, True, True, True, True, True, True, True, True, True, True, False, False, True, True, True, False, False, True, False, True, False, False, True, True, True, True, True, False, False, True, False, True, True, True, True, True, True, True, True, True, True, True, True, False, True, True, False, True, False, True, True, False, False, False, False, True, False, True, False, True, True, True, True, True, True, True, True, True, True, True, True, True, False, True, True, True, True, True, True, True, True, False, True, True, True, False, True, False, True, True, True, False, True, False, False, False, True, True, True, False, True, False, True, False, True, True, True, True, True, True, True, False, True, True, False, True, True, True, True, True, True, True, True, True, True, False, False, False, False, True, True, False, True, True, True, True, True, True, False, True, False, True, False, True, True, True, False, True, False, True, True, True, True, False, False, True, True, True, True, True, False, True, True, True, True, True, True, True, True, True, False, True, True, True, False, False, True, True, False, True, True, True, True, False, True, True, True, True, True, False, True, True, True, False, False, False, False, False, True, True, True, True, True, True, False, False, True, True, True, True, True, False, True, True, True, False, True, False, False, True, True, True, True, True, True, False, True, True, True, False, True, True, True, False, False, True, True, True, False, False, True, False, True, True, True, False, False, True, True, True, True, True, False, False, True, True, True, False, True, True, False, False, True, False, False, True, True, True, True, False, True, False, True, True, False, True, False, True, True, True, True, True, False, True, True, False, True, False, False, True, True, True, True, True, True, False, False, True, True, True, False, False, True, False, True, True, True, True, True, True, True, False, False, False, True, False, True, True, True, False, False, True, True, False, True, True, True, False, False, True, True, False, False, True, True, False, True, True, True, True, False, True, True, True, True, True, False, True, True, True, True, False, False, True, True, True, True, True, False, False, False, False, True, True, True, True, False, True, True, True, True, True, False, False, False, True, False, True, True, True, True, True, True, True, True, False, True, True, False, True, False, False, True, True, False, False, False, True, False, True, False, True, True, True, True, True, False, True, False, True, True, True, True, True, True, False, True, True, False, True, True, True, True, True, True, False, True, True, True, False, True, True, True, True, True, True, True, True, True, False, True, True, True, True, True, True, True, False, False, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, False, True, True, True, False, True, False, True, False, True, True, True, True, True, False, False, True, False, False, True, False, True, False, True, False, False, True, False, False, False, True, True, True, True, True, True, True, True, False, False, True, False, True, True, True, False, False, True, True, True, False, True, True, False, True, False, True, True, True, False, True, True, False, True, False, True, True, False, True, True, True, False, True, True, False, False, True, True, True, True, False, False, False, True, True, False, True, True, True, True, True, True, False, True, True, False, False, True, True, False, True, True, True, True, True, False, False, True, True, True, True, True, True, True, True, True, False, True, True, True, True, False, True, True, False, True, True, True, False, False, True, False, True, False, True, False, True, True, True, False, False, True, True, True, True, False, True, False, True, False, False, True, True, False, False, True, True, True, True, False, True, True, True, True, True, True, True, False, False, True, True, True, True, True, True, True, True, True, True, True, True, False, False, True, True, False, True, True, True, True, False, False, True, True, True, True, True, True, True, True, True, True, False, True, True, True, True, True, False, True, True, False, True, False, True, True, False, True, False, True, True, True, False, True, True, False, False, False, False, False, False, True, True, False, True, True, True, False, False, True, True, True, True, True, True, True, True, False, False, True, True, True, False, True, True, True, False, True, True, False, True, True, True, True, False, True, False, False, True, True, True, True, True, False, False, False, True, False, True, True, True, True, False, True, False, True, True, False, True, True, True, True, True, False, True, True, True, True, True, False, False, True, True, True, False, True, True, False, False, False, True, True, False, False, True, False, True, False, True, False, True, True, False, False, True, True, True, True, True, False, True, True, False, False, False, False, True, True, True, True, False, True, True, True, False, True, False, False, False, True, True, True, False, True, True, True, False, False, True, True, True, True, True, False, True, True, True, False, False, True, True, False, True, True, True, True, True, True, True, False, False, True, False, False, False, False, True, True, True, True, True, True, False, True, True, False, False, True, True, True, True, False, True, True, True, True, False, True, False, True, True, True, True, True, False, True, False, True, True, True, True, True, False, True, True, True, True, False, True, True, True, True, True, True, False, True, True, True, True, True, True, False, True, True, True, True, False, True, True, True, False, True, False, True, True, True, False, True, True, True, False, True, True, True, True, True, True, False, False, True, False, True, False, True, True, True, True, True, True, False, False, True, True, False, True, True, True, False, True, True, False, False, False, True, True, False, True, True, False, True, True, False, True, False, False, True, True, False, True, False, False, False, True, True, True, True, False, False, True, True, True, True, True, True, True, True, False, False, True, True, True, True, True, True, False, True, True, True, True, True, True, False, True, True, False, True, False, False, False, False, True, True, True, False, True, True, False, True, False, True, True, True, False, True, False, True, True, False, True, True, True, True, True, False, True, False, True, True, True, False, True, True, False, False, False, True, True, False, False, False, True, False, True, True, False, True, True, True, False, True, True, True, False, False, False, True, True, False, True, True, True, True, True, True, True, True, False, False, True, True, True, False, True, False, True, True, True, True, False, True, True, True, True, False, True, False, True, True, True, False, True, False, False, True, True, True, True, True, True, False, True, False, False, True, False, True, False, True, False, True, False, False, False, True, False, True, False, True, True, False, True, True, True, False, True, True, False, True, True, False, True, True, True, True, False, True, True, True, True, True, True, False, False, True, False, True, False, True, False, True, False, True, True, True, True, False, False, True, False, True, False, False, True, True, False, True, True, False, True, True, False, True, False, False, False, False, True, False, True, True, False, True, True, True, True, True, True, True, True, True, True, True, False, True, True, False, False, True, True, True, False, False, True, False, True, True, True, True, False, True, True, True, False, True, True, False, True, True, True, True, True, True, False, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, False, False, False, False, True, False, True, True, False, False, False, True, True, False, True, True, True, True, False, True, True, True, True, True, False, True, True, True, False, False, True, False, False, True, True, True, True, True, True, True, False, True, False, True, True, True, False, True, True, True, True, True, True, True, True, True, True, False, True, True, True, True, True, True, False, False, True, False, False, True, True, True, True, True, True, False, True, True, True, False, True, True, False, False, False, True, True, True, True, True, False, True, True, True, False, True, True, True, True, True, True, True, True, False, True, True, False, False, True, True, True, True, False, True, True, False, False, True, False, True, False, True, False, True, True, True, False, True, True, True, False, False, False, True, True, True, False, False, True, False, True, True, True, False, True, True, False, False, True, True, False, False, True, True, False, False, False, False, True, True, True, True, True, True, True, False, True, True, True, True, True, True, True, False, True, True, True, True, False, True, True, True, True, False, False, False, True, False, True, True, False, True, True, True, True, True, True, False, True, False, True, False, False, True, False, True, False, True, False, True, True, True, True, False, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, False, False, True, True, True, False, True, True, True, True, True, True, True, True, True, True, False, True, True, True, True, True, True, True, True, True, True, True, True, True, False, True, False, True, False, True, False, True, False, True, True, False, True, False, False, True, True, False, True, True, True, False, True, False, True, True, True, True, True, True, False, False, False, True, True, False, False, False, True, False, False, False, False, False, False, True, False, False, True, False, True, False, False, False, True, False, True, True, True, False, True, True, True, True, True, True, True, True, False, False, True, True, True, True, True, True, True, False, False, True, True, True, False, False, False, False, True, True, False, True, True, True, False, False, False, False, False, True, True, True, True, True, True, True, True, True, False, True, False, False, True, False, True, False, True, True, False, True, True, False, False, True, True, False, False, True, True, False, True, False, True, True, False, True, True, True, False, False, False, True, True, True, True, False, False, True, False, True, True, False, False, False, True, False, True, True, False, True, False, True, True, True, True, True, True, False, False, False, True, True, True, True, True, False, False, True, False, True, False, False, True, True, True, True, True, False, True, False, True, False, False, True, False, True, True, True, False, True, True, False, True, True, True, True, True, True, False, True, False, True, True, False, False, False, False, True, True, True, True, True, True, False, True, True, True, True, True, True, True, True, True, True, True, True, False, True, False, True, True, False, True, False, False, True, True, True, True, True, True, True, False, False, False, False, True, True, True, True, True, False, True, True, False, False, True, False, True, False, False, False, True, True, True, True, False, False, True, True, True, True, False, True, True, True, True, True, True, False, True, True, True, False, False, False, True, False, True, True, True, True, True, True, True, True, False, False, True, False, True, False, False, False, False, True, False, False, True, True, False, True, True, False, False, False, False, True, True, True, False, True, False, True, True, True, True, False, True, False, False, True, True, True, True, True, True, False, True, True, False, True, True, True, True, False, True, True, False, True, True, False, True, True, True, False, False, True, False, True, True, True, True, True, False, False, False, False, True, True, True, False, True, True, True, False, True, True, False, True, True, True, True, True, False, False, True, False, True, True, True, True, True, True, False, True, False, False, True, True, True, False, True, True, True, True, False, True, True, True, True, True, False, False, False, True, False, True, False, True, True, True, True, False, False, True, False, True, False, True, False, True, True, True, True, True, False, True, True, False, True, True, True, True, True, True, True, True, False, False, True, True, True, False, True, True, True, True, False, False, True, True, True, True, True, True, True, False, True, True, True, True, False, True, False, True, True, True, True, True, False, True, False, True, True, True, False, True, True, False, False, False, True, False, True, True, False, False, True, True, False, True, True, True, False, True, True, True, False, False, False, False, True, True, False, True, True, True, True, False, False, True, True, True, True, False, False, False, True, False, True, False, False, True, True, True, True, False, True, False, False, True, True, True, False, True, False, True, False, False, True, True, True, False, True, False, True, True, True, True, True, False, False, True, True, True, True, True, True, False, True, True, False, True, True, True, True, False, True, True, False, True, True, True, True, False, True, False, True, False, True, True, False, False, True, True, True, True, True, False, False, True, True, True, False, False, True, True, True, False, False, False, False, True, True, False, False, True, True, True, True, True, True, True, False, True, False, True, True, False, True, False, True, True, True, True, True, True, False, True, False, True, False, True, True, True, True, True, True, True, True, True, True, True, False, False, False, True, True, True, True, True, True, True, False, True, True, False, True, True, True, False, True, False, True, False, False, True, True, False, False, True, False, True, True, True, True, True, True, True, True, False, False, True, True, False, True, True, True, False, False, True, True, True, False, True, True, False, False, True, True, True, False, False, False, False, True, False, False, True, False, True, True, True, True, True, True, False, True, True, True, False, True, False, True, True, True, True, False, True, True, True, True, True, False, True, True, True, True, True, True, False, False, False, True, True, True, True, True, False, True, False, True, True, False, True, True, False, False, True, True, True, True, True, True, True, True, False, True, True, True, False, True, False, True, False, True, True, False, True, False, True, False, True, False, True, True, False, True, False, False, True, False, True, True, True, True, True, False, True, False, True, True, True, True, False, True, True, False, False, False, False, True, False, False, True, False, False, True, True, True, True, True, True, False, True, False, False, True, True, True, True, True, False, True, True, False, True, True, True, True, False, False, False, False, True, False, False, True, True, True, False, True, True, False, True, True, True, False, False, True, True, False, True, False, True, True, True, True, False, False, False, True, True, True, True, True, True, True, True, True, True, True, True, False, True, False, False, True, True, True, True, False, True, False, False, False, True, True, False, True, False, False, True, False, False, False, True, False, False, False, False, True, False, True, False, False, False, True, False, False, True, False, False, True, True, True, False, True, True, True, False, True, False, True, False, True, False, True, True, True, True, True, False, True, True, True, True, False, True, True, True, True, True, True, True, False, True, True, True, False, True, False, False, True, False, True, False, False, True, True, True, True, True, False, True, True, True, False, False, True, True, False, False, False, True, False, False, True, True, False, False, False, True, False, False, True, False, False, False, True, True, False, True, False, False, True, True, True, False, True, True, True, True, True, True, True, False, True, True, True, True, True, False, True, False, True, True, False, True, False, True, True, True, True, False, True, True, False, False, False, True, False, True, True, True, True, True, True, False, True, True, True, True, False, False, True, True, False, True, True, True, True, False, True, True, True, True, True, False, False, False, True, False, True, False, True, False, False, True, True, False, True, True, True, False, False, True, True, True, False, True, False, True, True, True, True, True, True, False, True, True, True, True, False, True, True, True, False, False, True, True, False, False, True, False, True, True, False, True, True, False, False, True, False, True, True, False, True, True, True, False, False, False, False, True, True, False, True, True, True, True, False, True, True, False, True, False, True, False, True, True, True, True, True, False, True, True, False, False, True, True, False, True, True, True, True, False, True, True, True, True, True, True, False, True, True, False, True, True, True, False, False, True, True, True, True, False, False, True, False, True, True, True, True, True, True, False, False, True, False, False, True, True, True, True, False, True, False, False, True, False, False, True, True, True, True, True, False, True, True, False, True, True, True, True, False, True, True, True, True, False, True, True, True, True, False, True, True, False, True, False, True, True, False, True, False, True, False, False, False, False, True, False, False, True, True, True, True, False, True, False, True, True, True, True, True, False, True, True, True, True, False, True, True, False, False, True, True, True, True, True, True, False, True, True, True, False, False, True, True, False, False, True, True, True, True, False, True, False, True, False, False, False, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, False, False, True, True, True, True, True, False, True, False, True, True, True, True, False, False, True, False, True, False, True, False, False, True, True, True, True, True, True, True, True, True, True, False, True, True, True, False, False, False, True, False, True, True, True, True, False, True, True, True, True, True, True, False, True, True, False, True, False, True, True, True, True, False, True, True, False, True, True, False, False, True, True, True, True, False, False, True, False, False, False, True, True, False, True, False, True, False, True, True, True, True, False, True, False, True, False, True, False, True, True, True, True, True, True, True, True, True, True, True, False, False, False, True, False, False, False, False, True, True, True, True, True, True, True, False, False, True, True, True, False, False, True, False, True, True, True, False, True, False, False, True, True, True, True, False, True, True, True, True, False, False, True, True, False, True, False, True, False, True, True, True, True, True, False, True, True, True, False, True, False, True, True, True, True, True, True, True, True, False, False, False, True, True, True, True, True, False, True, False, False, True, True, False, True, True, True, True, True, False, False, True, True, True, True, True, True, True, True, True, True, True, True, False, False, True, True, True, True, True, False, True, True, False, True, True, True, True, True, False, True, False, False, False, True, False, False, False, True, False, True, True, True, True, False, False, True, True, False, False, True, True, True, False, True, False, True, True, False, False, True, True, False, True, False, True, False, False, True, True, True, True, True, True, False, False, True, False, True, True, False, True, False, True, False, False, False, False, True, False, True, True, True, True, True, True, True, False, True, True, True, True, True, True, True, False, True, True, False, True, False, True, False, False, False, True, True, False, False, True, False, True, False, False, True, True, True, True, False, True, True, False, False, True, False, False, True, True, True, True, False, True, True, True, False, False, False, True, True, True, True, True, True, True, False, True, True, True, True, True, True, True, True, False, True, False, True, True, True, True, True, True, False, True, True, True, True, False, False, True, True, True, True, False, True, True, False, True, False, True, True, True, True, True, True, True, True, False, False, True, True, True, True, False, False, True, False, True, True, False, True, False, True, True, True, True, True, True, True, False, True, True, False, True, True, True, True, True, True, True, False, True, True, True, False, False, True, True, False, True, True, True, False, False, True, True, True, True, True, True, True, True, True, True, True, False, True, True, True, False, False, True, True, True, False, False, True, True, False, False, True, True, True, False, True, True, False, True, True, True, False, True, True, True, True, False, False, True, False, True, True, False, False, True, False, False, True, True, True, True, True, True, True, False, True, False, True, True, False, False, True, True, True, True, True, True, True, True, False, False, True, True, True, True, True, True, False, False, True, True, False, False, True, True, False, True, True, False, False, True, False, False, False, False, True, False, False, True, True, True, True, False, True, False, False, True, False, False, True, True, True, False, False, True, False, True, True, True, True, True, True, True, True, True, True, True, True, True, True, False, True, False, False, True, True, True, False, False, True, False, True, False, False, True, True, True, True, True, True, True, True, True, True, True, True, True, False, True, False, True, False, False, False, False, True, False, True, False, True, False, True, True, False, True, False, True, True, False, False, True, True, False, True, True, True, True, True, True, False, True, True, False, True, True, False, True, True, True, False, True, True, True, True, True, True, False, True, False, False, True, True, True, False, False, True, True, False, True, False, True, True, True, True, True, True, False, False, False, True, False, True, True, True, True, True, True, True, True, True, False, True, True, True, True, True, True, True, True, True, True, True, False, True, True, True, True, True, True, False, False, True, True, True, True, False, False, True, True, True, False, True, False, True, False, False, True, True, True, True, True, False, True, True, True, True, False, True, True, True, False, True, False, True, True, True, True, True, True, True, False, False, True, False, False, True, False, True, True, True, False, True, False, False, False, False, True, True, True, False, True, True, True, True, False, True, True, True, True, True, False, False, True, True, True, False, True, False, True, False, True, False, True, True, False, False, True, True, True, False, True, True, True, False, True, False, False, True, False, False, True, True, True, False, False, True, True, True, True, False, True, True, False, True, True, True, True, True, True, False, False, False, True, True, True, True, True, False, True, True, False, False, True, True, True, True, False, True, True, True, False, False, True, True, False, True, False, True, True, False, True, True, True, True, True, True, True, False, True, False, False, True, False, True, False, True, True, False, True, False, True, False, False, True, True, False, False, True, True, True, True, True, True, False, False, True, True, True, False, False, True, False, False, False, True, True, True, True, True, True, True, False, True, True, True, True, True, False, True, True, True, True, True, True, False, True, True, False, True, True, True, False, True, True, True, False, True, True, True, False, True, True, True, True, False, True, True, True, False, True, True, False, True, True, False, False, True, False, True, True, True, False, True, False, False, False, True, True, True, True, True, True, True, False, True, True, True, True, False, True, True, True, True, True, False, True, True, True, True, True, True, True, False, True, True, False, True, True, False, True, False, False, True, False, True, True, False, True, False, True, True, False, False, True, False, True, False, False, True, False, False, True, True, False, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, False, True, True, True, True, True, False, True, False, True, True, True, False, True, True, True, False, True, True, False, True, True, True, False, True, False, False, False, False, False, True, False, True, False, False, False, True, True, True, True, False, False, False, False, True, True, True, False, True, True, True, True, True, True, False, True, True, True, True, False, False, True, True, True, True, True, True, True, False, True, False, False, False, True, False, True, False, True, True, True, False, True, True, True, True, False, True, True, True, True, True, False, False, False, True, False, False, True, True, False, False, True, True, False, True, True, False, True, True, True, True, False, False, False, True, True, True, False, False, False, False, True, True, True, True, True, True, True, True, False, True, True, False, True, False, True, True, True, True, True, True, False, False, True, True, True, False, True, True, True, True, True, True, True, False, True, False, True, True, False, True, False, False, False, False, False, False, False, True, True, False, False, False, False, True, True, True, True, False, True, False, True, True, True, True, True, True, True, True, True, True, True, False, True, False, True, True, True, False, True, True, False, True, False, True, False, True, True, True, True, True, True, True, False, False, True, True, True, True, True, True, True, False, True, True, True, True, True, True, True, True, True, False, True, False, False, False, True, True, True, False, True, False, True, False, True, True, True, False, True, True, True, True, True, True, True, True, False, True, True, True, True, True, False, True, True, True, False, False, False, True, False, False, True, False, True, True, False, True, True, False, True, True, False, True, True, False, True, False, True, True, True, False, True, False, True, True, False, True, True, True, True, False, True, False, True, True, True, True, True, False, True, True, True, False, True, False, True, True, True, True, False, False, True, True, False, True, True, False, False, True, True, True, False, True, True, False, True, True, False, False, False, False, True, True, True, False, True, False, True, True, True, True, True, True, True, True, False, True, True, True, True, True, True, True, True, True, True, True, True, True, False, False, False, True, True, True, False, True, False, False, True, True, True, True, True, False, True, False, False, True, False, True, True, True, False, True, True, True, True, False, False, False, True, True, True, True, True, True, False, False, False, True, True, True, True, True, False, True, True, False, False, True, False, True, False, True, True, True, True, True, False, False, True, True, False, True, False, False, True, True, True, True, False, False, True, True, True, True, True, False, True, True, True, False, True, True, True, True, True, True, False, True, True, True, True, False, False, True, True, False, True, False, False, True, True, False, True, False, True, False, False, True, False, True, True, True, True, False, True, True, True, False, True, True, True, True, True, True, False, False, True, False, True, False, True, False, True, False, True, True, False, True, True, True, True, True, False, True, True, True, True, False, True, True, True, False, True, False, False, True, True, True, True, True, False, True, False, True, True, True, False, False, False, True, True, True, False, True, True, True, True, True, True, True, True, True, False, True, False, False, False, True, True, True, True, True, False, True, True, True, True, True, True, True, False, False, False, True, False, False, True, True, True, False, True, True, True, True, False, True, True, False, True, True, True, True, True, False, True, False, True, False, False, True, True, True, False, True, True, False, False, True, False, True, False, True, True, True, False, True, False, False, True, False, True, False, True, True, False, False, False, True, True, True, True, False, True, True, False, True, True, True, True, False, False, True, True, False, True, False, True, False, False, False, True, True, True, False, True, False, False, False, True, False, True, False, True, True, True, False, True, False, True, False, False, True, True, True, False, True, True, True, True, False, False, False, False, True, False, True, False, False, True, True, True, True, True, True, False, False, True, False, False, True, True, True, True, True, True, False, True, False, False, True, False, True, True, True, True, True, True, False, True, False, True, True, False, True, True, True, True, True, False, False, True, True, True, True, True, True, True, True, True, True, False, True, True, True, True, True, True, True, True, False, False, False, True, False, True, True, False, True, False, False, False, True, False, True, False, False, False, False, True, False, True, False, False, True, False, True, True, True, False, True, True, True, True, True, False, True, False, False, True, False, True, True, False, False, False, True, True, True, True, False, True, False, True, True, False, False, True, False, True, True, False, True, False, True, True, True, False, False, False, True, True, True, True, False, True, True, False, True, False, False, True, True, True, False, True, False, True, True, True, True, False, True, True, False, False, False, True, True, True, True, True, False, True, False, True, True, False, False, True, True, False, False, True, False, True, False, True, False, True, True, True, True, True, True, True, False, True, False, False, True, False, True, False, False, False, False, False, True, True, True, True, True, True, True, False, True, True, True, False, True, False, True, True, True, True, True, True, False, True, True, True, True, True, True, False, False, True, False, True, False, False, False, False, True, True, True, True, False, False, True, False, True, False, False, True, True, True, True, True, True, True, True, True, True, False, False, True, True, True, False, True, False, False, True, True, False, False, True, True, True, False, True, False, True, False, False, True, False, False, True, True, True, True, False, True, False, True, False, True, True, True, True, True, True, False, True, False, True, True, False, True, True, True, False, True, True, True, False, False, False, True, True, True, False, True, True, False, True, False, True, False, False, True, True, True, False, True, True, True, True, False, True, False, True, True, False, True, False, True, True, True, False, True, False, False, True, False, False, True, True, True, False, True, True, True, False, False, False, True, True, True, True, True, True, False, True, False, False, True, True, False, True, True, True, False, False, True, True, True, False, False, True, True, True, True, True, False, True, True, True, True, False, True, False, True, True, True, False, False, True, False, True, False, True, True, True, True, True, False, True, True, True, True, False, False, False, False, True, True, True, True, False, True, True, True, False, True, True, False, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, False, False, True, True, True, False, True, False, True, False, True, True, False, False, True, True, True, True, True, False, True, True, False, True, True, True, True, True, False, True, True, True, True, True, True, True, True, True, False, False, False, True, False, False, True, True, True, False, True, True, False, True, True, True, True, True, False, False, True, False, True, True, True, True, True, True, True, True, True, False, True, True, False, False, True, True, True, False, False, True, True, True, True, True, True, False, True, False, False, False, True, True, True, False, True, True, False, False, True, True, True, True, True, True, True, True, True, True, False, True, False, True, False, True, False, True, True, True, True, True, False, True, False, True, True, True, True, True, True, True, True, False, True, True, True, False, True, False, True, False, False, True, True, False, False, False, False, True, True, True, True, True, True, True, True, True, True, True, True, False, False, False, True, False, True, False, True, True, True, True, True, True, False, False, True, True, True, True, True, False, False, True, False, True, True, True, True, True, True, True, True, True, True, True, False, False, True, True, False, False, False, True, True, False, False, False, False, False, True, False, True, True, True, True, True, False, True, True, True, False, True, True, True, True, False, True, True, True, False, True, True, True, False, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, False, True, True, True, True, False, True, False, False, False, True, True, True, True, True, True, True, True, True, True, False, True, False, False, True, True, True, True, True, False, True, True, False, True, False, True, True, False, True, False, False, True, True, False, False, False, True, True, False, True, False, True, False, True, True, True, True, False, True, False, True, True, True, False, True, True, True, False, True, True, True, True, False, False, False, True, False, True, True, True, True, False, True, True, False, True, True, False, True, True, False, False, True, True, True, False, True, False, True, False, True, True, False, True, True, False, True, True, True, False, True, True, True, True, True, False, True, True, False, False, False, True, True, True, True, True, True, True, True, False, True, True, False, False, True, True, True, False, True, False, True, True, False, False, False, True, True, True, False, False, True, True, True, True, False, True, False, False, True, True, True, True, True, True, True, True, False, True, True, False, True, True, False, False, True, True, True, False, True, False, True, True, True, True, True, True, True, True, True, False, True, True, False, False, True, True, True, True, True, False, True, True, True, True, True, False, True, False, True, False, False, True, False, True, True, False, True, False, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, False, True, True, True, False, False, True, True, True, True, False, True, False, False, False, True, False, False, True, True, False, True, True, True, False, True, True, False, True, False, True, True, True, False, True, False, True, True, False, True, False, False, False, True, True, True, True, True, True, True, False, True, True, False, True, True, True, True, True, False, True, True, True, False, True, True, True, False, True, True, True, False, True, True, True, False, False, True, True, True, True, True, True, True, True, True, True, True, False, True, True, True, True, False, True, True, True, True, True, False, True, True, False, False, True, True, True, False, True, True, True, True, False, False, True, False, True, True, False, True, False, False, True, False, False, True, False, False, False, True, True, False, True, False, True, False, True, False, False, True, False, True, False, False, True, False, True, False, False, True, False, True, True, False, True, True, True, False, True, False, True, True, True, False, True, True, True, True, True, False, True, True, False, False, True, True, True, False, True, True, True, True, True, False, True, False, True, False, True, True, False, True, True, True, True, True, True, False, False, False, False, True, False, True, False, True, True, False, False, True, True, False, True, True, True, False, True, False, False, True, False, True, True, True, True, True, True, True, True, True, True, False, False, True, True, True, True, False, True, False, False, True, False, True, True, True, True, True, False, True, False, False, False, False, True, True, False, True, False, True, False, True, True, True, True, True, True, False, False, True, True, True, True, False, True, True, True, False, True, True, False, False, False, True, True, True, True, True, True, False, True, True, False, False, False, False, True, False, True, True, True, True, True, True, True, True, True, True, False, True, True, True, True, False, True, False, False, False, True, True, True, False, True, False, False, False, False, True, True, True, False, False, True, False, False, True, True, False, False, True, True, False, True, False, True, False, True, True, True, True, True, True, True, True, True, True, True, False, True, True, True, True, True, False, True, True, False, False, True, True, False, True, True, True, True, True, True, True, True, False, False, False, True, True, False, True, True, True, True, False, False, False, False, True, True, True, True, False, False, True, False, True, False, True, True, True, False, False, False, True, False, True, False, True, True, True, True, False, True, True, True, False, False, False, False, False, True, True, False, True, False, True, True, True, True, False, True, True, True, True, True, True, True, True, True, False, False, False, False, True, True, True, True, False, False, True, False, True, True, False, False, False, True, True, True, True, True, True, False, True, True, True, True, False, True, False, False, True, True, True, True, True, False, True, False, True, True, False, True, True, True, True, True, True, False, False, False, True, True, True, True, False, True, True, True, True, True, False, False, True, False, True, True, False, True, True, False, True, True, True, True, True, True, False, False, True, True, False, False, True, True, True, False, False, True, True, True, False, False, False, False, True, True, True, True, True, True, False, True, True, True, True, False, False, True, True, True, False, True, True, True, False, True, True, True, True, False, True, False, True, False, False, True, True, True, False, False, True, False, True, True, True, True, False, True, True, True, True, True, True, True, False, False, True, False, True, False, False, True, False, True, True, True, False, True, False, True, False, False, True, True, True, False, False, False, True, True, True, True, False, True, True, False, True, True, True, False, True, False, True, True, False, True, False, False, True, False, True, False, True, True, True, True, True, True, True, False, False, False, False, False, False, False, True, True, True, True, True, True, False, False, False, True, True, True, True, True, False, True, True, True, False, True, True, False, True, True, True, True, True, True, False, False, False, False, True, False, True, True, False, True, False, True, True, True, True, True, True, True, True, True, True, True, False, True, True, False, False, False, False, True, False, True, True, True, True, True, True, True, True, True, True, True, False, True, False, True, True, True, True, True, True, False, False, False, False, True, True, False, False, True, False, False, False, False, True, True, False, True, True, False, True, True, True, True, True, True, True, True, True, False, False, True, True, False, True, True, False, True, True, True, True, True, True, True, True, True, True, True, False, True, True, False, True, False, True, True, True, True, True, False, True, True, False, True, True, True, True, False, True, True, True, True, True, True, True, True, True, True, True, True, True, False, True, False, True, True, False, False, True, False, False, True, True, False, True, False, False, False, False, True, True, True, True, False, True, True, False, False, True, True, True, True, True, False, True, True, False, False, True, True, True, True, True, True, False, True, True, False, False, True, True, True, False, True, True, True, False, True, False, True, False, False, True, False, True, False, True, True, True, False, True, True, True, True, True, False, False, True, True, True, True, False, True, True, True, True, True, True, True, True, True, True, True, True, False, False, True, True, True, True, True, False, False, True, False, False, True, False, False, True, False, True, True, True, True, False, True, True, True, False, False, True, True, True, True, True, True, False, True, True, True, False, False, True, False, True, False, True, False, True, True, True, True, False, True, True, False, False, True, True, True, True, True, False, True, False, False, True, True, True, True, False, True, False, True, False, True, True, True, True, True, True, True, True, True, False, False, True, True, False, True, True, False, True, False, True, True, True, True, True, False, True, True, True, False, False, True, False, False, True, True, False, False, False, True, True, True, True, True, False, False, False, False, False, True, True, False, True, True, True, True, True, True, False, False, False, True, True, False, True, False, True, False, False, False, True, False, True, False, True, True, True, False, True, True, True, False, True, False, True, True, True, False, True, False, False, True, True, True, True, True, False, False, True, False, False, True, False, True, True, True, False, True, False, False, True, True, True, False, True, False, False, True, True, True, True, False, False, True, True, True, True, False, False, False, True, True, False, True, True, True, False, False, True, False, True, False, True, True, True, False, True, True, True, True, True, False, False, True, True, True, True, True, False, True, True, False, False, True, True, False, True, False, False, True, True, True, False, False, True, True, True, True, True, False, False, False, True, True, True, True, True, True, True, True, True, False, True, False, True, True, False, True, True, True, False, True, True, True, True, True, True, True, True, False, True, True, True, False, False, True, True, False, True, False, False, True, True, False, False, False, True, True, True, True, True, False, False, False, True, False, True, True, False, True, False, True, True, True, True, False, True, False, True, False, True, False, True, True, False, False, False, True, True, True, False, False, False, True, True, True, False, True, True, False, True, True, True, True, False, True, False, True, True, False, True, True, False, False, True, True, True, True, True, True, True, True, False, True, True, True, False, False, True, True, False, True, True, True, False, True, True, True, False, False, True, True, True, True, True, True, True, True, False, True, True, True, False, False, True, False, True, False, False, False, False, False, True, True, True, True, False, True, True, True, False, False, True, True, True, False, True, False, False, True, True, True, True, True, True, False, True, False, True, True, True, False, False, True, True, False, False, True, False, False, True, True, True, False, True, False, True, False, True, True, True, True, True, True, True, True, True, True, False, True, False, True, True, True, True, False, False, False, True, False, True, True, True, False, True, True, False, True, True, False, True, True, True, False, True, False, False, True, True, True, True, False, True, True, False, True, False, False, True, False, True, True, True, True, True, False, True, True, False, True, True, False, True, False, True, True, True, False, True, True, True, False, True, False, False, True, True, True, True, True, False, True, False, True, False, True, True, False, True, True, True, False, True, False, False, False, True, True, True, True, True, True, False, False, True, True, True, True, True, True, True, True, False, True, False, True, False, False, False, False, True, True, True, True, True, True, True, True, True, False, True, False, False, True, True, False, False, False, True, True, True, True, True, True, False, False, True, True, True, True, True, True, True, False, False, False, True, True, False, False, True, False, False, True, True, True, False, False, True, True, True, True, True, True, True, True, True, False, True, True, True, True, False, True, True, False, False, True, True, True, True, True, True, True, False, True, True, True, True, True, True, True, False, True, True, True, True, True, True, True, False, False, False, True, True, True, False, True, True, True, True, True, True, False, False, False, True, True, True, True, True, True, True, True, True, False, True, False, False, False, True, False, True, True, False, True, True, True, True, True, False, True, True, True, True, False, True, True, False, True, True, False, True, True, False, True, True, True, True, False, True, False, True, True, False, True, True, True, True, True, True, True, True, True, False, True, True, True, True, True, True, True, False, True, True, True, False, True, False, True, False, True, True, True, True, True, False, True, False, False, True, False, False, True, True, True, True, True, True, False, True, True, True, False, True, True, True, False, False, True, False, True, False, True, False, True, True, True, True, True, False, True, False, False, True, False, False, False, True, False, False, False, False, False, False, True, True, True, False, True, True, False, True, True, False, True, True, True, True, False, True, True, False, True, True, False, True, True, True, True, True, True, False, False, False, True, True, True, False, True, True, True, True, False, True, True, False, True, False, True, True, False, False, False, True, True, True, False, False, False, False, True, True, True, True, False, True, True, False, False, False, True, True, False, True, True, True, False, False, True, False, True, True, True, True, True, True, False, True, False, True, True, True, True, False, True, True, False, True, True, True, True, True, True, True, True, False, True, True, True, True, True, False, False, False, True, True, True, False, True, True, True, False, False, False, False, False, False, True, False, True, False, False, True, True, True, True, False, True, True, True, True, False, True, True, True, False, True, False, False, False, True, True, False, True, True, True, True, True, True, True, False, True, True, True, False, True, True, False, False, True, True, True, True, True, False, True, False, False, True, True, True, False, False, False, True, False, False, True, True, True, False, False, True, True, True, True, True, True, True, True, True, True, True, True, False, False, True, False, False, False, False, False, True, True, True, False, True, True, True, True, True, True, True, True, False, True, False, False, True, False, True, True, True, True, True, False, True, False, True, True, True, True, False, True, True, True, False, False, True, True, True, True, True, True, True, True, False, False, False, True, True, True, False, True, True, True, True, True, True, False, False, True, True, False, True, True, False, True, True, False, True, True, True, True, True, True, True, False, True, True, False, True, False, True, True, True, True, True, True, True, False, False, True, True, True, True, False, True, True, True, False, False, True, True, True, False, False, False, False, False, True, True, True, False, True, False, False, False, True, True, False, False, True, False, True, False, False, False, True, False, True, False, False, True, True, True, False, True, True, True, True, True, False, False, False, True, False, True, True, True, True, False, True, True, True, False, True, False, True, True, False, True, True, False, True, True, True, True, True, True, True, False, False, True, False, True, False, False, True, True, True, True, True, True, True, True, False, True, True, False, False, False, True, True, False, True, True, True, True, False, True, True, True, True, False, False, True, False, True, True, True, True, True, False, True, True, False, True, True, True, False, False, False, True, True, True, True, False, False, True, False, True, True, True, False, True, False, True, True, False, True, True, True, True, True, True, True, True, False, False, False, True, True, True, True, False, False, True, True, False, False, True, False, False, True, False, False, True, True, True, True, False, False, False, True, True, True, False, True, False, False, False, True, True, True, False, True, True, True, True, True, True, False, True, True, True, True, True, True, True, True, True, False, True, True, True, True, True, False, True, True, True, True, False, True, False, False, False, True, True, True, False, True, True, False, True, True, False, True, True, False, True, False, True, True, True, True, True, True, True, False, True, False, True, False, True, True, True, True, True, True, True, False, True, True, True, True, True, False, True, False, True, True, False, False, False, True, False, True, True, True, False, True, False, True, True, True, False, False, True, False, True, True, True, True, False, False, True, False, True, True, True, False, True, False, True, True, False, True, True, True, False, False, True, False, True, True, True, True, True, False, False, True, False, True, True, True, True, True, True, True, False, False, True, True, False, True, True, True, True, True, False, True, False, False, False, False, False, False, False, True, True, True, True, False, False, False, True, True, True, True, False, True, False, True, True, False, False, True, True, True, True, True, True, True, True, True, False, False, False, True, False, True, True, False, True, False, True, True, False, True, True, False, True, False, False, True, True, False, False, True, True, True, True, False, False, True, True, True, False, False, False, True, True, True, False, True, True, True, False, False, True, True, True, True, True, True, True, False, True, True, True, True, True, False, True, False, True, True, True, True, True, True, True, False, True, True, True, True, True, True, True, True, True, True, True, True, True, False, False, False, False, False, True, True, True, False, True, False, True, False, True, True, True, True, True, True, True, True, True, False, False, True, True, False, False, False, True, False, False, True, True, True, True, True, True, True, True, True, False, False, True, True, True, True, True, False, False, True, True, True, True, False, True, True, False, False, False, True, False, True, True, False, True, True, True, False, True, True, False, True, True, True, False, True, True, True, False, False, True, True, True, False, True, True, True, True, False, False, True, False, True, True, True, False, True, True, True, False, False, False, True, False, True, False, True, False, True, True, True, True, True, True, True, True, True, False, True, False, True, True, False, True, True, True, True, True, True, False, True, True, True, True, True, True, False, False, True, False, False, True, False, False, True, False, False, False, True, True, True, True, True, True, False, True, False, False, False, False, True, True, True, False, True, True, False, True, True, True, False, True, True, False, False, False, True, False, True, False, True, True, True, True, False, True, True, True, True, True, True, True, True, True, True, True, True, True, True, False, False, True, True, False, False, True, False, True, True, True, True, True, False, False, True, True, False, True, True, True, True, True, False, True, True, False, True, True, True, True, False, True, True, True, True, False, False, True, True, True, True, True, False, True, False, True, False, True, False, True, False, True, False, True, True, True, True, True, True, False, True, True, True, True, True, False, True, True, True, True, True, True, True, True, True, False, True, False, False, False, True, True, True, True, False, True, False, True, True, True, True, True, True, True, False, False, False, True, True, True, True, False, True, True, True, False, True, True, False, True, False, False, False, True, True, True, True, True, True, True, False, False, False, False, True, True, True, False, True, True, False, False, True, True, True, True, False, False, True, True, True, True, True, True, True, True, True, False, False, True, False, True, True, True, True, True, False, False, True, True, True, False, False, True, True, True, False, False, False, False, True, True, True, True, True, True, False, True, True, False, True, True, True, True, True, False, True, True, True, False, True, False, False, True, True, True, True, True, True, True, True, False, True, False, True, True, False, True, True, False, True, True, False, True, True, True, True, True, True, True, False, True, True, False, True, False, True, False, False, True, True, True, True, True, False, True, True, False, True, True, True, False, False, True, True, False, True, False, True, True, True, False, True, False, True, True, True, True, True, False, False, True, True, True, True, False, True, True, False, True, True, False, False, True, True, True, True, True, True, False, True, True, True, True, False, False, True, True, True, True, True, True, False, True, True, False, True, True, False, True, True, False, True, True, False, True, True, True, False, False, True, True, True, False, True, True, True, True, True, True, True, True, True, True, True, False, False, True, True, True, True, False, True, False, True, True, True, True, True, True, False, True, True, False, True, True, False, False, False, True, True, True, True, True, True, True, True, True, False, True, True, True, True, True, False, True, False, True, False, True, True, True, True, True, True, False, True, True, True, False, True, True, False, True, True, True, True, True, True, True, False, True, False, True, False, True, True, True, True, True, True, True, True, False, True, True, True, False, True, False, True, True, False, True, True, True, True, False, True, False, False, True, False, True, False, False, False, False, False, True, True, False, False, True, False, False, True, True, True, False, True, True, True, True, True, True, False, True, True, True, True, True, False, False, True, False, True, True, True, False, True, True, False, True, False, True, True, False, True, True, False, True, True, True, True, False, True, True, True, True, True, False, True, True, True, True, True, True, False, False, True, True, True, True, False, False, True, True, True, True, False, True, False, False, False, False, False, False, False, False, True, True, False, True, True, True, True, False, True, False, True, True, True, False, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, False, True, True, False, False, False, True, False, False, False, True, False, True, True, True, True, True, True, True, True, True, True, True, False, True, True, True, True, False, True, True, False, True, True, True, True, True, True, True, True, True, False, False, True, True, True, False, True, True, True, True, True, True, False, True, True, True, True, True, True, False, True, False, True, False, False, False, False, True, True, False, False, True, True, False, False, False, True, False, True, True, False, True, True, True, False, True, True, False, True, False, True, True, False, True, True, True, True, True, True, True, True, True, True, True, True, True, False, True, True, False, False, True, True, True, False, True, True, True, False, True, False, True, True, False, True, True, True, True, True, False, False, False, True, False, True, False, True, True, False, True, True, True, False, False, True, True, True, True, False, True, False, True, True, True, True, True, True, False, True, True, False, False, True, True, True, True, False, True, True, False, True, True, True, True, True, True, True, False, False, False, False, False, False, True, True, True, True, True, True, True, True, False, False, True, True, True, False, True, True, True, False, False, False, True, False, True, False, True, True, True, True, True, False, False, False, True, True, False, False, True, True, True, True, True, True, True, False, False, True, True, True, True, True, True, True, True, True, True, True, False, False, True, True, False, False, False, True, False, True, False, True, True, True, True, True, True, False, True, True, True, True, True, False, True, True, True, True, True, False, True, False, True, True, True, False, False, True, True, True, True, False, True, False, True, False, True, False, True, False, True, True, False, True, True, False, True, True, False, False, False, True, True, True, True, True, True, True, True, True, False, True, False, True, True, True, True, False, True, True, False, False, False, True, True, True, True, True, False, True, True, False, True, True, True, True, True, False, True, True, False, True, False, False, False, False, True, False, True, False, False, True, True, True, True, True, True, False, True, False, True, True, True, True, True, True, False, True, True, False, True, True, False, True, False, False, True, True, True, False, False, True, True, True, True, True, True, True, False, True, False, True, False, True, True, True, False, True, True, True, True, True, False, False, True, True, False, False, False, False, True, True, False, False, True, False, True, True, True, True, True, True, True, False, False, True, True, True, True, True, True, True, True, False, True, False, False, True, True, True, True, True, True, True, True, False, True, True, True, True, True, True, True, True, True, False, False, False, True, True, True, True, False, True, False, True, True, True, True, True, True, True, True, False, True, True, True, True, True, False, True, False, False, True, False, True, True, False, True, False, True, False, True, True, True, True, False, False, True, True, True, True, False, True, True, False, True, True, True, False, False, True, True, True, True, True, True, True, False, True, True, True, False, True, True, False, False, True, True, True, True, True, True, False, True, True, False, True, True, True, True, True, True, False, False, False, True, True, False, False, True, False, True, True, True, True, True, True, False, True, True, False, True, True, True, False, False, True, True, True, False, True, False, True, True, True, True, True, True, True, False, True, True, True, True, True, True, True, True, True, False, True, False, False, True, True, False, True, True, True, True, True, False, False, True, True, True, True, False, True, True, False, True, False, False, True, True, True, True, True, True, True, True, True, False, True, True, True, True, False, True, True, True, False, False, True, True, True, True, True, False, True, False, False, False, True, False, False, True, False, True, True, False, True, False, True, False, True, True, True, True, True, True, True, True, True, True, True, True, False, True, True, False, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, False, True, False, False, True, False, False, True, False, False, False, True, True, True, True, False, True, True, True, True, True, True, True, True, False, False, True, False, False, False, True, True, True, True, True, True, True, False, True, True, True, False, True, True, True, True, False, True, True, False, False, True, True, True, True, False, True, True, True, True, True, True, True, True, False, True, False, False, True, True, True, False, True, True, False, False, True, False, True, False, True, True, True, True, True, False, True, False, False, True, False, True, True, True, True, True, True, True, False, False, True, False, True, False, True, True, True, True, False, True, True, False, True, True, True, True, True, True, True, False, True, True, True, True, False, False, True, True, True, True, False, True, True, False, True, True, False, True, True, False, True, True, True, True, True, False, True, False, True, False, True, True, False, True, False, True, False, True, True, False, False, True, True, True, True, True, True, True, True, True, False, True, False, True, False, False, False, True, True, False, True, False, True, True, False, True, False, False, True, False, True, False, False, True, True, True, False, True, True, True, False, True, True, True, False, True, True, False, True, True, True, True, True, True, False, True, False, True, True, True, True, True, True, True, False, True, False, True, False, True, True, True, False, True, True, True, False, False, False, True, True, False, True, True, True, False, True, True, False, True, True, False, False, True, True, True, True, True, True, False, True, True, False, True, False, True, False, False, True, False, True, True, True, True, True, False, True, True, False, False, True, False, True, True, True, True, True, True, False, False, False, False, False, True, True, True, True, True, True, True, True, False, True, True, False, True, True, False, False, True, False, True, False, True, False, True, True, True, False, True, True, True, True, True, True, True, False, True, True, True, False, True, True, True, True, True, True, False, True, True, False, True, False, True, True, True, True, True, True, False, True, False, True, True, False, True, True, True, False, True, True, True, True, False, True, False, True, False, True, False, False, False, False, True, False, False, True, True, True, True, False, True, True, True, True, True, True, False, True, False, True, True, False, True, True, True, False, True, False, False, False, True, False, False, True, False, True, False, False, False, True, True, True, False, True, True, True, True, True, True, True, False, False, False, False, False, True, True, False, True, False, True, True, False, False, True, True, True, False, True, True, False, True, True, True, True, False, False, False, True, True, False, True, True, True, False, True, False, True, True, True, True, True, True, True, True, False, False, False, True, True, False, True, False, False, True, True, False, True, False, False, True, True, True, True, False, False, False, True, True, True, False, True, True, True, False, True, False, False, True, False, False, True, True, False, True, True, True, True, False, False, True, True, True, True, True, True, True, False, True, False, False, False, True, True, True, True, True, False, False, True, False, True, True, True, True, True, True, True, True, False, False, True, False, True, True, False, False, True, True, True, True, True, True, True, True, False, True, True, False, True, True, True, False, True, True, True, True, True, True, True, False, True, True, True, True, False, True, True, False, True, True, True, True, False, False, True, True, True, True, False, False, True, False, False, False, True, True, True, True, False, False, True, False, True, True, False, True, True, True, False, False, False, True, True, False, False, False, True, False, False, False, False, False, True, False, True, False, True, True, False, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, False, True, False, True, True, False, True, True, True, False, True, False, True, False, True, True, True, True, True, False, True, True, True, True, True, True, True, True, True, True, False, True, True, True, False, True, True, False, True, False, True, True, True, False, True, False, True, False, True, False, True, True, False, False, True, True, True, True, True, True, True, False, True, True, True, True, False, True, False, True, True, False, True, True, True, True, False, False, True, True, True, True, False, False, False, False, True, True, True, True, False, False, True, True, True, True, True, True, True, True, True, True, True, False, False, True, True, False, True, False, False, False, False, True, False, False, False, True, True, True, False, False, True, True, True, True, True, False, True, True, True, True, True, True, True, False, True, True, True, True, True, False, True, False, True, False, True, True, False, True, True, True, True, True, False, True, False, True, True, True, False, False, False, True, False, False, False, False, False, True, True, True, False, True, True, True, False, False, True, True, True, False, True, True, True, True, True, True, False, False, True, False, False, True, True, True, False, True, False, False, True, False, True, False, False, True, True, True, True, False, False, False, True, True, True, True, False, True, True, False, False, True, True, False, False, True, False, True, False, True, True, True, True, True, False, True, True, True, False, True, False, True, True, False, True, True, True, False, True, True, True, True, True, True, True, True, True, True, False, False, True, True, False, False, True, True, True, True, True, True, False, True, True, False, False, False, True, True, True, True, False, True, True, True, False, False, True, True, True, True, True, True, True, True, False, False, False, True, False, False, False, False, True, False, True, True, False, False, False, True, True, False, False, True, False, False, False, True, True, False, True, False, True, True, True, False, True, False, False, True, False, True, True, False, False, True, True, True, True, True, True, True, True, False, True, False, True, True, True, False, False, True, True, False, True, False, True, True, False, True, True, True, False, False, True, True, False, False, True, False, True, False, False, False, True, True, False, False, True, True, True, False, False, False, True, True, False, True, True, True, True, True, True, False, True, True, True, True, True, True, False, True, True, True, False, False, True, False, True, True, True, False, False, False, True, True, True, True, True, True, True, False, True, False, True, True, True, False, True, False, True, True, False, False, True, True, True, True, False, True, True, True, False, True, True, True, True, True, True, False, True, True, True, False, True, True, True, True, False, True, False, False, False, True, False, False, True, True, True, False, True, True, False, True, True, False, True, True, False, False, True, False, True, True, False, True, False, True, True, False, True, True, True, True, True, True, False, True, False, True, True, False, True, False, True, True, True, True, False, False, True, False, True, True, True, True, False, False, True, True, True, False, True, False, True, False, True, False, False, True, False, True, True, True, True, True, False, True, False, True, True, True, False, True, True, False, False, False, False, True, True, True, True, True, True, True, False, True, True, True, True, True, True, True, False, True, False, True, False, True, True, True, True, False, True, True, True, True, True, True, True, False, False, True, True, False, True, False, True, False, True, True, True, True, True, False, False, False, False, True, True, True, False, False, True, False, False, True, True, True, False, True, True, True, True, True, False, False, True, False, True, False, False, False, False, False, False, False, False, False, True, False, False, True, False, True, True, True, False, True, True, False, True, True, True, False, True, True, False, False, True, True, False, True, False, True, True, False, True, True, True, False, False, True, False, False, True, True, True, True, False, True, True, True, True, False, False, False, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, True, False, True, True, True, False, False, False, False, False, True, True, True, True, True, False, True, True, True, False, False, True, True, True, True, False, False, True, False, True, True, True, True, True, True, True, True, False, True, True, True, True, True, True, True, True, True, True, True, True, True, False, True, True, True, True, True, True, False, True, True, False, False, True, True, False, True, True, True, True, True, False, True, True, True, True, False, True, False, True, True, True, False, False, False, False, False, False, True, False, True, True, True, True, True, False, True, False, False, False, False, False, True, False, True, True, True, False, True, True, True, False, True, True, True, True, True, False, True, True, True, True, True, False, False, True, True, True, True, False, False, True, True, True, True, True, True, False, True, False, True, True, True, True, True, False, False, True, True, False, True, True, False, True, False, False, True, True, True, True, True, False, True, True, False, True, True, False, True, False, True, False, True, False, True, True, True, True, True, True, True, True, True, False, True, True, True, True, True, True, True, True, False, True, False, False, False, True, True, True, False, True, True, False, False, True, True, False, False, False, True, True, False, True, True, True, False, True, False, True, False, True, True, True, True, True, True, False, True, True, True, False, True, True, True, False, True, True, True, True, True, True, True, False, True, True, True, True, True, True, True, False, False, False, True, True, False, True, True, False, True, False, True, True, True, True, True, True, False, True, True, True, True, True, True, True, False, True, False, True, True, False, False, True, True, True, False, False, False, True, False, True, True, True, True, True, False, True, False, True, False, True, True, False, True, True, True, True, False, False, False, False, True, False, True, True, True, False, True, False, True, True, False, True, False, True, True, True, False, True, False, True, True, True, False, False, True, False, True, True, True, True, False, True, False, False, False, True, True, False, True, False, False, True, False, False, False, False, True, True, False, True, True, True, True, True, False, True, True, False, True, True, True, False, True, True, False, True, True, True, True, True, True, False, False, False, True, False, True, True, True, True, False, False, False, True, True, True, False, True, True, False, False, False, True, False, True, True, True, True, True, False, False, True, False, False, True, True, True, True, True, True, False, True, False, False, False, True, True, True, True, True, True, True, True, True, True, False, False, True, True, True, True, False, False, False, True, False, True, True, False, True, True, False, True, True, False, True, True, True, True, True, True, False, True, True, True, True, False, True, False, False, True, False, True, True, True, True, True, False, False, False, True, False, True, True, True, True, False, True, False, True, True, True, True, True, True, False, True, True, True, False, True, True, True, False, False, True, False, False, True, True, True, True, True, True, True, True, True, False, True, True, True, False, True, True, True, True, False, True, True, True, False, False, True, True, True, True, True, False, True, True, False, True, False, False, False, True, True, False, True, True, True, True, True, False, True, True, True, True, True, True, True, True, True, False, True, True, True, False, True, False, False, True, True, False, True, True, True, False, True, True, False, True, False, True, False, False, False, False, True, True, True, False, True, False, False, True, False, False, False, False, True, True, False, True, False, True, True, True, True, True, True, True, True, True, True, True, True, False, True, False, True, True, True, True, True, True, True, True, True, False, True, True, True, True, False, True, True, True, True, False, True, True, True, True, True, True, True, True, True, False, True, False, True, False, True, True, False, True, True, True, True, False, False, True, True, False, False, True, True, True, False, False, True, False, True, False, True, True, True, True, True, True, False, False, True, True, True, False, True, False, False, True, True, True, True, True, False, False, True, False, False, True, True, True, True, True, False, True, False, False, False, True, False, True, True, True, True, True, True, False, True, True, False, True, True, False, True, False, True, True, False, True, False, True, True, False, True, True, False, True, True, False, False, True, True, True, False, False, True, True, True, False, True, True, True, False, False, False, True, False, True, True, False, False, False, True, True, True, True, True, True, True, True, True, False, True, False, True, True, False, True, True, True, True, True, True, True, True, True, False, False, False, False, False, True, True, True, True, True, False, True, True, True, False, True, True, False, True, True, False, True, False, True, True, True, True, True, False, False, False, False, True, True, True, True, False, True, False, True, True, True, False, False, False, False, False, False, False, True, False, False, False, True, True, True, False, False, True, True, True, True, False, True, True, True, True, True, True, True, True, False, True, True, True, True, True, True, False, True, True, True, True, True, True, True, False, True, True, True, True, True, True, True, False, True, True, False, False, True, True, False, False, True, True, True, False, False, True, True, False, True, False, True, True, True, False, True, True, True, False, True, True, False, True, False, True, True, False, False, True, True, False, True, True, True, True, True, True, True, False, True, True, True, True, False, True, False, True, True, True, False, False, True, True, True, True, False, True, True, True, False, True, True, True, False, False, True, False, True, True, True, True, True, True, True, False, False, False, True, True, True, True, False, True, False, True, True, True, True, True, True, False, True, True, False, True, True, True, True, True, False, True, False, True, True, False, True, True, True, True, True, False, True, False, True, True, False, True, True, True, False, False, True, True, True, False, True, True, True, True, True, True, True, True, False, False, True, True, True, False, True, True, True, True, False, True, True, True, False, True, True, False, True, False, False, True, True, False, True, True, True, True, True, False, False, False, True, True, True, False, True, True, False, False, True, True, True, True, False, False, False, True, False, True, False, True, False, False, False, True, True, True, False, True, True, True, False, False, True, True, True, False, True, False, False, True, True, True, False, False, False, False, True, True, False, False, False, True, True, False, True, False, True, True, True, False, True, False, True, True, True, True, True, False, False, True, True, True, True, True, False, True, False, True, True, False, False, True, False, True, False, True, True, True, False, False, True, True, True, True, True, True, False, True, False, True, True, True, True, False, True, True, True, False, True, True, True, True, True, True, True, True, True, True, False, True, True, True, True, True, True, True, True, False, False, True, True, True, False, True, False, True, True, True, True, True, False, True, False, True, False]，邮件成本 {'Mens E-Mail': 0.12, 'Womens E-Mail': 0.06}）
 
-决策变量 x_(i,a) ∈ [0,1]，目标 max Σ (margin·τ̂_(i,a) − c_a)·x_(i,a)，约束 Σ c_a·x ≤ B、Σ_a x_(i,a) ≤ 1。τ̂ 来自每臂各自的 X-Learner（结果 = spend，Valid 早停）；离线价值用 Test 上的 IPW 估计（相对不发邮件，设计概率 [0.333, 0.333, 0.333]）。
+决策变量 x_(i,a) ∈ [0,1]，目标 max Σ (margin·τ̂_(i,a) − c_a)·x_(i,a)，约束 Σ c_a·x ≤ B、Σ_a x_(i,a) ≤ 1。τ̂ 来自每臂各自的 X-Learner（结果 = spend，Model Valid 早停）；离线价值用 Test 上的 IPW 估计（相对不发邮件，设计概率 [0.333, 0.333, 0.333]）。
 
-| 预算 | LP 预测目标 | 贪心预测目标 | 对偶预测目标 | LP 实测（每千人, ±1.96SE） | 贪心实测 | 同预算随机实测 | LP 发信比例 | LP 分数解个数 |
-|---|---|---|---|---|---|---|---|---|
-| 5% | 245.2 | 244.4 | 245.0 | -33.6 ± 81.4 | -33.5 ± 81.4 | +2.8 ± 9.3 | 10% | 0 |
-| 10% | 438.4 | 432.2 | 438.4 | -16.4 ± 96.7 | -16.0 ± 96.7 | +5.7 ± 18.7 | 20% | 0 |
-| 20% | 747.3 | 673.5 | 743.4 | +26.5 ± 110.3 | +30.0 ± 113.9 | +11.4 ± 37.4 | 40% | 0 |
-| 30% | 1011.4 | 861.8 | 1010.6 | +51.9 ± 128.5 | +40.8 ± 125.2 | +17.1 ± 56.0 | 60% | 0 |
-| 50% | 1383.9 | 1194.6 | 1383.6 | +75.3 ± 160.7 | +93.9 ± 154.8 | +28.5 ± 93.4 | 88% | 0 |
-| 75% | 1598.1 | 1541.8 | 1598.1 | +50.7 ± 180.2 | +49.5 ± 165.8 | +42.7 ± 140.1 | 98% | 0 |
-| 100% | 1626.1 | 1626.1 | 1626.1 | +57.8 ± 182.6 | +57.8 ± 182.6 | +57.0 ± 186.8 | 100% | 0 |
+| 预算 | LP 预测目标 | 贪心预测目标 | 对偶预测目标 | LP 实测（每千人, ±1.96SE） | 贪心实测 | 同预算随机（Mens E-Mail）实测 | 同预算均匀随机实测 | LP 发信比例 | LP 分数解个数 |
+|---|---|---|---|---|---|---|---|---|---|
+| 5% | 524.5 | 524.2 | 524.5 | -121.0 ± 287.0 | -121.0 ± 287.0 | -43.5 ± 19.8 | -23.5 ± 29.6 | 10% | 0 |
+| 10% | 808.2 | 806.9 | 807.5 | -25.4 ± 324.1 | -16.1 ± 323.6 | -87.0 ± 39.5 | -47.0 ± 59.2 | 20% | 0 |
+| 20% | 1144.8 | 1128.2 | 1144.8 | +82.8 ± 344.8 | +37.6 ± 344.5 | -174.0 ± 79.0 | -94.0 ± 118.4 | 37% | 0 |
+| 30% | 1369.8 | 1341.5 | 1369.5 | -87.5 ± 382.9 | -44.2 ± 355.5 | -261.0 ± 118.5 | -141.0 ± 177.6 | 51% | 0 |
+| 50% | 1689.9 | 1654.6 | 1689.8 | -122.6 ± 416.0 | -207.1 ± 392.3 | -435.0 ± 197.6 | -234.9 ± 296.0 | 73% | 1 |
+| 75% | 1996.7 | 1970.4 | 1995.0 | -364.8 ± 460.7 | -389.0 ± 426.8 | -652.5 ± 296.3 | -352.4 ± 444.0 | 96% | 1 |
+| 100% | 2050.6 | 2050.6 | 2050.6 | -508.7 ± 447.1 | -508.7 ± 447.1 | -870.0 ± 395.1 | -352.4 ± 444.0 | 100% | 0 |
 
-- **约束与最优性**：所有预算下 LP 预测目标 ≥ 贪心（最大领先 189.2），拉格朗日对偶解与 LP 的最大相对差距 0.52%（对偶给出整数解，差距来自最后一个装不下的用户），LP 解中分数变量最多 0 个（只有一个预算约束，顶点解至多让一个用户取分数值）。
-- **一刀切对照**（每千人）：全发 Mens E-Mail +57.0 ± 186.8；全发 Womens E-Mail +7.5 ± 169.5。
-- **预测与实测的落差**：LP 的预测目标（模型认为能赚的钱）远高于 IPW 实测值，且 Test 仅 12,800 人、spend 重尾，实测置信区间普遍跨 0。也就是说，这里能确认的是**优化器正确**（约束满足、LP ≥ 贪心、对偶一致），**不能**确认 LP 分配在 Hillstrom 上的离线收益显著优于贪心或随机——见第 7 节。
+同预算随机投放的参照臂（Mens E-Mail）由 02b 在 Policy Valid 上按实测净收益冻结；均匀随机投放让每位客户以相同概率收到任一封邮件。两种随机策略的支出都只在期望意义上等于预算。
+
+- **约束与最优性**：所有预算下 LP 预测目标 ≥ 贪心（最大领先 35.3），拉格朗日对偶解与 LP 的最大相对差距 0.09%（对偶给出整数解，差距来自最后一个装不下的用户），LP 解中分数变量最多 1 个（只有一个预算约束，顶点解至多让一个用户取分数值）。
+- **一刀切对照**（每千人）：全发 Mens E-Mail -870.0 ± 395.1；全发 Womens E-Mail +165.2 ± 565.2。
+- **预测与实测的落差**：LP 的预测目标（模型认为能赚的钱）远高于 IPW 实测值，且 Test 仅 12,800 人、spend 重尾，实测置信区间普遍跨 0。也就是说，这里能确认的是**优化器正确**（约束满足、LP ≥ 贪心、对偶一致），**不能**确认 LP 分配在 Hillstrom 上的离线收益显著优于贪心或随机——见第 8 节。
 
 ![lp](../artifacts/dev/lp_allocation_hillstrom.png)
 
 ![lpsens](../artifacts/dev/sensitivity_hillstrom_lp.png)
 
-### 5.3 百万级拉格朗日对偶分配与 24 时段在线 Pacing（Criteo Test）
+### 5.3 百万级离散预算分配的最优性证书与 24 时段在线 Pacing（Criteo Test）
 
-**价值与成本**：v_i = V·τ̂_i（V = 3.0，τ̂ 为冠军得分经 Valid 上加权分箱 + PAVA 校准后再做分段线性插值，避免分箱查表造成的大面积并列）；触达成本按响应模型得分（活跃度代理）三分位分为 [0.015, 0.02, 0.03]（切点取自 Valid）。日预算 = 15% × 全员触达总成本。
+**价值与成本**：v_i = V·τ̂_i（V = 3.0，τ̂ 为冠军得分经 Policy Valid 上加权分箱 + PAVA 校准后再做分段线性插值）；触达成本按响应模型得分三分位分为 [0.015, 0.02, 0.03]（切点在 Policy Valid 上冻结），以整数最小货币单位 0.001 计。日预算 = 15% × 全员触达总成本。目标是离散问题 max Σx_i(v_i − c_i)，Σc_i x_i ≤ B，x_i ∈ {0, 1}。
 
-**静态对偶**：拉格朗日松弛后每个用户独立决策——触达当且仅当 V·τ̂_i − (1+λ)·c_i > 0；对 λ 二分，再把剩余预算按 (v/c, 原始得分) 补给边际用户。
+**为什么要证书**：按 v/c 装满预算只说明钱花完了；成本不同时它一般不是净收益最优。最小反例（`tests/test_optimality.py`）：预算 0.030，A（v 0.050，c 0.020）与 B（v 0.069，c 0.030），阈值法选 A 得净 0.030，枚举最优只选 B 得 0.039。因此对每次分配报告可行解给出的下界 L = Σx(v − c)、拉格朗日弱对偶上界 U(λ) = λB + Σmax(0, v − (1+λ)c) 与差距；补齐阶段放不下的用户跳过、后面更便宜的用户仍会被考虑，最后在阈值附近做只会变好的单点替换。
 
-| 方法 | 触达人数 | 支出 | 预算贴合误差 | 预测净收益 | 实测增量访问（加权）[95% CI] | 实测净收益 |
-|---|---|---|---|---|---|---|
-| 拉格朗日对偶（λ* = 0.815，35 次二分，10.2 ms） | 21,953 | 649.7 | 8.1e-04% | 2,255.6 | 1,305 [966, 1,644] | 3,265.8 |
-| 等成本排序（忽略成本差异，按 V·τ̂ 装满预算） | 21,696 | 649.7 | 0.002% | 2,251.1 | 1,265 [924, 1,606] | 3,144.8 |
+| 方法 | 触达人数 | 支出 | 预测价值 Σv | 预测净收益 Σ(v−c) | 离线增量访问（加权）[95% CI] |
+|---|---|---|---|---|---|
+| 对偶阈值 + 跳过补齐（λ = 0.992，35 次二分，10.7 ms） | 21,808 | 649.9 | 2,519.0 | 1,869.05 | 1,275 [924, 1,626] |
+| + 局部替换（0 步，3 ms） | 21,808 | 649.9 | 2,519.0 | 1,869.05 | 1,275 [924, 1,626] |
+| 等成本排序（忽略成本差异） | 21,706 | 649.9 | 2,516.1 | 1,866.24 | 1,276 [925, 1,626] |
 
-全量 200,000 个用户的对偶求解耗时 10.2 ms，预算贴合误差 8.1e-04%。在 50,000 人子样本上与 HiGHS 精确 LP 交叉验证：LP 目标 561.054（352 ms），对偶 561.040（2.2 ms），差距 0.0139，小于单个用户的最大价值 0.1471。对偶相对等成本排序的预测净收益高 4.5（+0.20%）。
-在本场景的 3 档成本（最高 / 最低 = 2.0 倍）下，对偶与等成本排序几乎没有差别，实测增量的置信区间也相互重叠——这是一个如实记录的中性结果：对偶的价值在于把百万级分配变成毫秒级、给出可解释的影子价格 λ*（边际 1 元预算的价值），以及在成本差异更大或多臂场景下的最优性保证，而不在于本场景的收益提升。
+**证书**（全量 200,000 人）：可行净收益 L = 1,869.051，对偶上界 U = 1,869.053（λ = 0.9916），绝对差 0.0020、相对差 1.1e-04%，剩余预算 0.002；证书计算 3.1 ms。局部替换没有找到可行的改进。只计分配函数本身（二分 + 补齐），不含训练、预测与数据加载。
 
-**24 时段在线 Pacing（仿真）**：把 Valid 当作“前一日”，在其上求静态阈值 λ0 = 0.819 和逐时段目标消耗曲线；Test 当作当日，用户按配置中的早晚双峰流量与晚高峰更高的人群质量分配到 24 个时段（P(h|i) ∝ w_h·exp(1.5·u_i·s_h)），且当日实际流量比预测多 25%——日预算按预测流量制定（519.8），耗尽即停。全知 λ* = 1.558 是已知当日全部用户时的静态最优，只作上界。
+**精确基准**：20,000 人子样本上 HiGHS 混合整数规划（相对 gap 收紧到 1e-9）的可行解 190.8758、MIP 对偶界 190.8758（0.87 秒，HiGHS Status 7: Optimal）；对偶阈值可行解 190.8758、加局部替换 190.8758、拉格朗日上界 190.8799，阈值解距 MIP 对偶界不超过 -0.0000（运行时断言：MILP 可行解 ≤ 拉格朗日上界，阈值可行解 ≤ MIP 对偶界）。{intc(lc['n_users'])} 人子样本上的 LP 松弛上界为 {lc['lp_relaxation']:.4f}（linprog 允许分数分配，只给出 LP 松弛上界）。这些差距只说明本数据、本成本结构下的情形，不能外推到成本差异更大的场景。
 
-| 策略 | 预算达成率 | 预算耗尽时段 | 耗尽后无预算的时段数 | 实测增量访问（加权）[95% CI] | 相对全知上界 | 实测净收益 |
-|---|---|---|---|---|---|---|
-| 静态 λ0 | 100.0% | 第 20 时 | 3 | 1,108 [807, 1,408] | 88.2% | 2,803.5 |
-| 在线对偶梯度（η = 0.5） | 100.0% | 第 23 时 | 0 | 1,227 [908, 1,545] | 99.5% | 3,160.9 |
-| PID（Kp/Ki/Kd = 2.0/0.5/0.5） | 100.0% | 第 21 时 | 2 | 1,186 [874, 1,497] | 94.6% | 3,037.6 |
-| 全知 λ*（上界） | 100.0% | 未耗尽 | 0 | 1,223 [903, 1,543] | 100.0% | 3,149.2 |
+在 3 档成本（最高 / 最低 = 2.0 倍）下，对偶与等成本排序的预测净收益几乎相同（+0.15%）——如实记录的中性结果：对偶的价值在于给出带证书的可行解与影子价格 λ，而不在于本场景的收益提升。
 
-“相对全知上界”按预测价值 Σv 计算（实测增量受 Test 抽样噪声影响，置信区间见上表）。静态 λ0 按正常流量校准，流量多出 25% 时在第 20 时就花光预算，错过之后高质量的晚间流量；在线策略按实际消耗动态抬高 λ，在线对偶梯度（η = 0.5）拿到上界的 99.5%。目标消耗曲线取参考日的历史花费占比而不是流量占比：后者没有计入日内人群质量差异，会让控制器在低质量的清晨降低 λ 多投、在高质量的晚高峰反而收紧。
+**24 时段在线 Pacing（仿真）**：Policy Valid 作“前一日”，求静态阈值 λ0 = 1.020 与逐时段目标消耗曲线；Test 作当日，用户按配置中的早晚双峰流量与晚高峰更高的人群质量分到 24 个时段（P(h|i) ∝ w_h·exp(1.5·u_i·s_h)）。流量超预期的构造：预算按预测流量制定（= 当日成本总额 / traffic_surge），当日用户集合不变——即以“相对缩小预算”模拟流量超预期（预测流量少 25%，日预算 519.9）。事后离线基准 = 看到当日全部候选后运行同一阈值法的可行解（λ = 1.634），**不是理论最优**；当日预测净收益的对偶上界为 1,701.46。
+
+| 策略 | 预算达成率 | 耗尽时段 | 预测价值 Σv（/ 基准） | 预测净收益（/ 净收益上界） | 离线增量访问（加权）[95% CI] |
+|---|---|---|---|---|---|
+| 静态 λ0 | 100.0% | 第 20 时 | 2,019.7（90.9%） | 1,499.8（88.1%） | 1,198 [886, 1,511] |
+| 在线对偶梯度（η = 0.5） | 100.0% | 第 23 时 | 2,208.9（99.4%） | 1,689.0（99.3%） | 1,159 [831, 1,487] |
+| PID（Kp/Ki/Kd = 2.0/0.5/0.5） | 100.0% | 第 21 时 | 2,135.0（96.1%） | 1,615.1（94.9%） | 1,119 [796, 1,442] |
+| 事后离线基准 | 100.0% | 未耗尽 | 2,221.4（100.0%） | 1,701.5（100.0%） | 1,157 [827, 1,488] |
+
+预测价值之比描述的是这一个仿真日的相对表现；净收益上界针对预测净收益，两者分列。离线增量是 Test 上的估计，有抽样误差，在线策略的离线增量偶尔高于事后基准也可能发生。本场景下在线对偶梯度（η = 0.5）的预测价值为基准的 99.4%，静态 λ0 在第 20 时花光预算。
 
 ![pacing](../artifacts/dev/online_pacing_simulation.png)
+
+**压力测试矩阵**（`pacing_trials.csv`，12 个场景 × 30 次，共 1,440 次运行，超预算 0 次）：从 Test 抽取 200,000 人的用户池，按有放回抽样真实扩充 / 缩减当日到达人数，预算按正常流量的预期制定；各算法共享同一轮到达流、成本与价值，控制器参数只用参考日确定。预测价值 Σv·x（v 为校准后的预测增量价值；噪声场景下控制器看到带噪价值、评价用无噪价值），不含实测增量。
+
+| 场景 | 静态 λ0：价值 / 基准 均值 [P5, P95]，提前耗尽概率 | 在线对偶梯度 | PID |
+|---|---|---|---|
+| normal | 99.4% [99.0%, 99.8%]，耗尽 0% | 99.8% [99.6%, 100.0%]，耗尽 0% | 99.6% [99.4%, 99.9%]，耗尽 0% |
+| traffic_high_10 | 96.1% [95.6%, 96.6%]，耗尽 0% | 99.8% [99.7%, 100.0%]，耗尽 0% | 98.5% [98.2%, 98.8%]，耗尽 0% |
+| traffic_high_25 | 91.0% [90.6%, 91.3%]，耗尽 100% | 99.6% [99.3%, 99.9%]，耗尽 0% | 96.2% [95.9%, 96.5%]，耗尽 0% |
+| traffic_high_50 | 85.6% [85.4%, 85.8%]，耗尽 100% | 99.1% [98.8%, 99.3%]，耗尽 0% | 93.4% [93.2%, 93.6%]，耗尽 20% |
+| traffic_low_30 | 85.1% [84.6%, 85.6%]，耗尽 0% | 99.6% [99.3%, 99.7%]，耗尽 0% | 94.2% [94.0%, 94.5%]，耗尽 0% |
+| quality_peak_morning | 99.5% [99.0%, 99.9%]，耗尽 0% | 82.0% [81.3%, 82.7%]，耗尽 0% | 90.0% [89.7%, 90.3%]，耗尽 0% |
+| cost_surge_evening | 99.2% [98.6%, 99.6%]，耗尽 0% | 99.5% [99.1%, 99.7%]，耗尽 0% | 99.4% [99.1%, 99.6%]，耗尽 0% |
+| score_noise_0.5 | 88.3% [87.7%, 88.8%]，耗尽 63% | 99.5% [99.3%, 99.7%]，耗尽 0% | 98.1% [97.8%, 98.5%]，耗尽 0% |
+| score_noise_1.0 | 63.4% [63.0%, 64.0%]，耗尽 100% | 98.0% [97.5%, 98.3%]，耗尽 0% | 91.1% [90.6%, 91.5%]，耗尽 0% |
+| empty_night_hours | 99.4% [99.0%, 99.9%]，耗尽 0% | 99.1% [98.8%, 99.4%]，耗尽 0% | 98.7% [98.4%, 99.0%]，耗尽 0% |
+| all_tied_values | 86.5% [86.4%, 86.6%]，耗尽 100% | 96.2% [95.6%, 96.7%]，耗尽 0% | 93.6% [92.7%, 94.3%]，耗尽 0% |
+| no_positive_value | — | — | — |
+
+所有轮次都没有超预算；无正收益场景下所有策略都不投放。在线对偶梯度表现最差的场景是 `{worst['scenario']}`（均值 {pct(worst['value_ratio_mean'], 1)}）——它跟踪的是参考日的消耗曲线，高质量流量换到别的时段时，控制器会按旧曲线把预算留给已经变差的时段，说明配速方案依赖历史曲线的代表性。
+
+![stress](../artifacts/dev/pacing_stress.png)
 
 ## 6. 线上灰度 A/B 与 CUPED（`06_online_ab_plan.py` → `ab_plan.json`）
 
@@ -328,102 +354,164 @@ Persuadables 的对照组访问率 13.10% 高于 Sure Things 的 1.91%：在 Cri
 
 | 策略（Test 上 e(X) 加权 Hájek 估计） | 人群访问率 | SE |
 |---|---|---|
-| treat_none | 3.982% | 0.116% |
-| treat_all | 4.807% | 0.052% |
-| response_topB | 4.750% | 0.052% |
-| uplift_topB | 4.681% | 0.075% |
+| treat_none | 3.973% | 0.115% |
+| treat_all | 4.809% | 0.052% |
+| response_topB | 4.754% | 0.052% |
+| uplift_topB | 4.665% | 0.067% |
 
-冠军前 30% vs 响应模型前 30%：绝对差 -0.069 pp（95% CI [-0.198, +0.060] pp），相对 -1.46%。Test 每组 100,000 人时的 MDE 为相对 5.6%。
+冠军前 30% vs 响应模型前 30%：绝对差 -0.090 pp（95% CI [-0.196, +0.016] pp），相对 -1.89%。Test 每组 100,000 人时的 MDE 为相对 5.6%。
 
 **估计量核对（30% 预算，`ab_plan.json → estimator_check`）**：
 
 | 策略 | e(X) 加权 Hájek（采用） | 常数 p 分层 Hájek | 常数 p 未归一化 HT（旧） | 相对不触达的增量 | P(π)·τ_w(π)（分解） | 5.1 节加权增量 / N | 未加权组间差增量 / N | 距全部触达 | 分位数规则 / 按比例分摊的触达比例 |
 |---|---|---|---|---|---|---|---|---|---|
-| Response 模型 | 4.750% | 4.781% | 4.796% | 0.768 pp | 0.780 pp | 0.780 pp | 0.896 pp | 0.057 pp（SE 0.029 pp） | 30.000% / 30.000% |
-| DragonNet | 4.681% | 4.733% | 4.773% | 0.699 pp | 0.667 pp | 0.667 pp | 0.839 pp | 0.126 pp（SE 0.069 pp） | 30.000% / 30.000% |
+| Response 模型 | 4.754% | 4.784% | 4.800% | 0.782 pp | 0.788 pp | 0.788 pp | 0.898 pp | 0.055 pp（SE 0.029 pp） | 30.002% / 30.000% |
+| Causal Forest | 4.665% | 4.701% | 4.731% | 0.692 pp | 0.665 pp | 0.665 pp | 0.803 pp | 0.145 pp（SE 0.058 pp） | 30.007% / 30.000% |
 
 - **旧估计量的问题**：未归一化 HT 用常数 P(T=1) 做权重，而 Criteo 由处理比例不同的子实验拼接，处理比例随 X 变化；核对的 2 个策略中有 2 个的旧估计高于 e(X) 加权估计。新估计量按 e(X) 加权并在各臂内自归一化。
-- **内部一致性**：V(π) − V(不触达) 与“触达比例 × 圈中人群 e(X) 加权组间差”的最大差距 0.0323 pp（运行时断言阈值 0.058 pp，规则 max(0.0002, 0.5 × SE[V(不触达)])：两边只差一个零均值的有限样本平衡项）；冠军无显著负分位时，所有预算下策略价值都不显著高于全部触达（同为运行时断言）。按比例分摊后触达比例精确等于预算，而 `s >= quantile` 规则会把整组并列纳入。
-- **与 5.1 节的交叉核对**：5.1 节口径的人群访问率 = V(不触达) + 前沿增量 / N（增量直接读取 `budget_optimization.json`，V(不触达) = 3.982%）。
+- **内部一致性**：V(π) − V(不触达) 与“触达比例 × 圈中人群 e(X) 加权组间差”的最大差距 0.0268 pp（运行时断言阈值 0.058 pp，规则 max(0.0002, 0.5 × SE[V(不触达)])：两边只差一个零均值的有限样本平衡项）；冠军无显著负分位时，所有预算下策略价值都不显著高于全部触达（同为运行时断言）。按比例分摊后触达比例精确等于预算，而 `s >= quantile` 规则会把整组并列纳入。
+- **与 5.1 节的交叉核对**：5.1 节口径的人群访问率 = V(不触达) + 前沿增量 / N（增量直接读取 `budget_optimization.json`，V(不触达) = 3.973%）。
 
 | 策略 | 5.1 节口径访问率 | 新估计（差） | 旧估计（差） | 未加权组间差相对加权增量 |
 |---|---|---|---|---|
-| Response 模型 | 4.762% | 4.750%（-0.0115 pp） | 4.796%（+0.035 pp） | +15% |
-| DragonNet | 4.649% | 4.681%（+0.0323 pp） | 4.773%（+0.125 pp） | +26% |
+| Response 模型 | 4.761% | 4.754%（-0.0061 pp） | 4.800%（+0.039 pp） | +14% |
+| Causal Forest | 4.638% | 4.665%（+0.0268 pp） | 4.731%（+0.093 pp） | +21% |
 
-  新估计与 5.1 节口径的最大差距 0.0323 pp，已作为运行时断言（阈值 0.06 pp）；旧估计最多偏高 0.125 pp。最后一列是若沿用未加权组间差时增量被高估的幅度。
-- **对全量 ATE 的影响**：朴素组间差（即第 1 节的 ITT 口径）为 1.035 pp，e(X) 加权 Hájek 为 0.825 pp；按 e(X) 分位数分层（5 层 0.931 pp、10 层 0.862 pp、20 层 0.836 pp、50 层 0.801 pp）越细越接近加权值。因此全报告的效应量（第 1 节并列的加权 ITT / LATE、第 3 节 Uplift@K 与分位表、第 4 节人群画像、5.1 / 5.3 节预算、本节策略价值）都用 e(X) 加权口径；只有排序指标 Qini / AUUC 沿用标准的未加权定义；模型比较受影响较小：3.3 节 e(X) 加权 Qini 与原始 Qini 的排名相关 0.929，冠军不变。
+  新估计与 5.1 节口径的最大差距 0.0268 pp，已作为运行时断言（阈值 0.06 pp）；旧估计最多偏高 0.093 pp。最后一列是若沿用未加权组间差时增量被高估的幅度。
+- **对全量 ATE 的影响**：朴素组间差（即第 1 节的 ITT 口径）为 1.035 pp，e(X) 加权 Hájek 为 0.836 pp；按 e(X) 分位数分层（5 层 0.938 pp、10 层 0.857 pp、20 层 0.837 pp、50 层 0.792 pp）越细越接近加权值。因此全报告的效应量（第 1 节并列的加权 ITT / LATE、第 3 节 Uplift@K 与分位表、第 4 节人群画像、5.1 / 5.3 节预算、本节策略价值）都用 e(X) 加权口径；只有排序指标 Qini / AUUC 沿用标准的未加权定义；模型比较受影响较小：3.3 节 e(X) 加权 Qini 与原始 Qini 的排名相关 0.976，冠军不变。
 
-不同触达预算下，两种策略的离线差异（Test 上 e(X) 加权 Hájek，线性化配对 SE）：
+**主结果（`ab_plan.json → primary_result`）**：按冻结的 30% 触达预算（ab.policy_budget_frac），冠军策略与响应模型策略的全体访问率差为 -0.090 pp（95% CI [-0.196, +0.016] pp，相对 -1.89%），区间跨 0，证据不足以确认提升。冻结决策见 `frozen_policy.json`，选择日志见 `policy/dev-5289ba59406d/selection_log.csv`。
+
+**探索性扫描**（不同触达预算下两种策略的离线差异，Test 上 e(X) 加权 Hájek，线性化配对 SE；逐项 95% CI，未做多重比较校正，不能替换主结果）：
 
 | 预算 | 响应模型策略访问率 | 冠军策略访问率 | 绝对差 [95% CI] | 相对差 | 检出该差异所需每组样本（t 检验 / CUPED） | 天数（t 检验 / CUPED） |
 |---|---|---|---|---|---|---|
-| 10% | 4.562% | 4.633% | 0.071 pp [-0.074, +0.216] | +1.55% | 1,370,392 / 913,048 | 55 / 37 |
-| 20% | 4.768% | 4.651% | -0.118 pp [-0.255, +0.019] | -2.47% | — | — |
-| 30% | 4.750% | 4.681% | -0.069 pp [-0.198, +0.060] | -1.46% | — | — |
-| 50% | 4.790% | 4.681% | -0.109 pp [-0.225, +0.008] | -2.27% | — | — |
+| 10% | 4.563% | 4.608% | 0.045 pp [-0.085, +0.176] | +1.00% | 3,323,934 / 2,219,642 | 133 / 89 |
+| 20% | 4.770% | 4.638% | -0.133 pp [-0.251, -0.015] | -2.78% | — | — |
+| 30% | 4.754% | 4.665% | -0.090 pp [-0.196, +0.016] | -1.89% | — | — |
+| 50% | 4.792% | 4.701% | -0.092 pp [-0.186, +0.003] | -1.92% | — | — |
 
-所有预算下差异的 CI 都含 0。上线对比建议选在相对优势最大的 10% 预算，并按该差异（+1.55%）而非 +5% 的通用门槛估算样本量。
+所有预算下差异的 CI 都含 0。这些数字是在 Test 上看到之后的探索：若要把上线预算改成扫描中最好的那一档，需要先在新的数据或预先设计的线上实验中独立复验，不能直接沿用这里的点估计规划样本量。
 
-| 场景 | 相对 MDE | 每组样本（t 检验） | 每组样本（CUPED） | 节约 | 天数 | 天数（CUPED） | 建议天数（t 检验 / CUPED，≥ 14 天） |
-|---|---|---|---|---|---|---|---|
-| +5% | +5.00% | 128,895 | 85,879 | 33.4% | 5.2 | 3.4 | 14 / 14 |
-| +10% | +10.00% | 32,968 | 21,966 | 33.4% | 1.3 | 0.9 | 14 / 14 |
-| +15% | +15.00% | 14,982 | 9,983 | 33.4% | 0.6 | 0.4 | 14 / 14 |
+**实验规划（从业务最小有意义效果倒推）**：主指标 = 每位合格用户在统一观察窗内是否访问（分母含两组策略下未被触达的用户），观察窗 7 天。规划基准访问率取 Policy Valid 上 A 策略的 4.745%（Test 上实际为 4.754%）；最低值得上线的相对提升设为 1.0%（业务假设：低于该相对提升不足以覆盖触达与实施成本，需业务方确认）。三种方差情景：无降方差、保守（兑现验证集估计的 50%）、Policy Valid 估计的 33.2%。天数为固定分流下的完整天数（向上取整）。
 
-假设：α = 0.05，功效 0.8，每日可进实验 500,000 人，每组分流 5%。
-
-| CUPED 协变量 | θ* | ρ | 调整前方差 | 调整后方差 | 方差 / 样本量缩减 |
+| 场景 | 相对 MDE | 每组样本 / 天数：无降方差 | 保守 CUPAC | CUPAC（Policy Valid 估计） | 建议（≥ 14 天） |
 |---|---|---|---|---|---|
-| cupac_response_score | 0.9993 | 0.5777 | 0.044787 | 0.029840 | 33.4% |
-| single_feature_f9 | 0.0150 | 0.4969 | 0.044787 | 0.033730 | 24.7% |
+| min_worthwhile | +1.00% | 3,166,231 / 127 天 | 2,640,282 / 106 天 | 2,114,332 / 85 天 | 85 天 |
+| half_min_worthwhile | +0.50% | 12,634,996 / 506 天 | 10,536,168 / 422 天 | 8,437,340 / 338 天 | 338 天 |
+| +5% | +5.00% | 129,040 / 6 天 | 107,605 / 5 天 | 86,170 / 4 天 | 14 天 |
+| +10% | +10.00% | 33,005 / 2 天 | 27,523 / 2 天 | 22,040 / 1 天 | 14 天 |
+| +15% | +15.00% | 14,999 / 1 天 | 12,508 / 1 天 | 10,016 / 1 天 | 14 天 |
 
-蒙特卡洛（2000 次，每组 32,968 人，注入相对 +10% 效应）：估计量方差缩减 29.2%，功效 80.9% → 91.7%；A/A 假阳性率 4.60%（95% CI [3.77, 5.61]%） vs CUPED 4.75%（[3.90, 5.77]%），名义 5% 均在区间内。协变量只用处理前特征（CUPAC：Train 上拟合的响应模型得分），不受处理影响。
+假设：α = 0.05，功效 0.8，每日可进实验 500,000 人，固定分流每组 5%。未计入爬坡外的结果回收窗口、用户重复进入或节假日流量变化；按日样本假设每日合格用户互不重复。
+
+**序贯与放量**：预定 3 次等信息间隔分析，O'Brien-Fleming 双侧边界 z = 3.470, 2.454, 2.003（蒙特卡洛 400,000 次定常数 C = 2.003），最大样本量需放大 1.018 倍，即主情景每组 2,152,282 人。灰度 1% → 5% → 20% → 50%（experiment_share = 实验总流量 / 扣除留出后的合格流量，两组各占一半，全局留出 5% 先扣除）：第 1 档 7 天、累计每组 16,625 人；第 2 档 7 天、累计每组 99,750 人；第 3 档 7 天、累计每组 432,250 人；第 4 档 15 天、累计每组 2,213,500 人，合计 36 天。
+
+| CUPED 协变量（Policy Valid 上选定） | θ*（Test） | ρ（Test） | 调整前方差 | 调整后方差 | Test 实际缩减 | Policy Valid 规划缩减 |
+|---|---|---|---|---|---|---|
+| cupac_response_score | 0.9978 | 0.5776 | 0.044787 | 0.029844 | 33.4% | 33.2% |
+
+蒙特卡洛 · 目标 MDE（2000 次，每组 50,000 人，注入绝对效应 0.0475 pp）：估计量方差缩减 36.2%，功效 6.2% → 6.3%；A/A 假阳性率 6.15%（95% CI [5.18, 7.29]%） vs CUPED 4.40%（[3.59, 5.39]%）。
+
+蒙特卡洛 · 半个 MDE（2000 次，每组 50,000 人，注入绝对效应 0.0237 pp）：估计量方差缩减 32.0%，功效 5.1% → 5.2%；A/A 假阳性率 4.80%（95% CI [3.95, 5.83]%） vs CUPED 4.70%（[3.86, 5.72]%）。
+
+仿真规模：规划每组 2,114,332 人，实际仿真每组 50,000 人（受 Test 规模限制，功效数字对应缩小后的样本，不等于规划样本下的功效）；结果池为 Test 的真实 visit（无处理效应注入时即 A/A）。
 
 ![ab](../artifacts/dev/ab_sample_size_cuped.png)
 
-**灰度方案与门禁**：
+**灰度方案与门禁（预先声明）**：
 
 - 随机化单位：user_id（登录用户；未登录用 device_id 并在报告中单列）；分流：hash(user_id, experiment_salt) mod 1000 → 分桶；营销层与推荐/排序层正交分层，同层互斥。
-- 实验组：A = 响应模型前 B% 触达（现网基线）；B = DragonNet 前 B% 触达；全局 5% 长期不触达对照（衡量两种策略的绝对增量与长期效应）。
+- 实验组：A = 响应模型前 30% 触达（现网基线）；B = Causal Forest 前 30% 触达（冻结策略）；全局 5% 长期不触达对照（先于分组扣除，衡量两种策略的绝对增量与长期效应）。三个比例分开记录：固定方案每组分流 5%、组内触达比例 30%、全局留出 5%。
 - SRM 监控：卡方拟合优度（每日 + 累计）；p < 0.001 时立即暂停放量并排查分流 / 日志。
-- 放量节奏：1% → 5% → 20% → 50%；每档至少 1 个完整周（覆盖周内效应），护栏指标无显著恶化才放量；最短 14 天。
-- 护栏指标：退单率 / 无效点击率；补贴核销率与单客补贴成本；7 日 / 30 日留存；投诉率与退订率。
+- 放量节奏：1% → 5% → 20% → 50%（experiment_share = 实验总流量 / 扣除留出后的合格流量，两组各占一半）；每档至少 7 天（覆盖周内效应），护栏满足非劣界才放量；最短 14 天。
+- 护栏指标：退单率 / 无效点击率；补贴核销率与单客补贴成本；7 日 / 30 日留存；投诉率与退订率；护栏的相对恶化的 95% 置信上界须低于 2%；“未显著恶化”不等于满足安全裕度。
 - 防交叉污染：同一用户在实验期内锁定分组（sticky assignment）；排除同期其他营销实验的用户或做正交分层；按用户而非曝光随机化，避免同人跨组。
-- 决策规则：主指标（人均访问 / 转化）双侧 α=0.05 显著为正且护栏无显著恶化 → 全量；否则回滚；固定样本量，不中途看 p 值停止；如需中期分析用 O'Brien-Fleming α 消耗。
+- 决策规则：主指标在最终分析（或越过 O'Brien-Fleming 边界的中期分析）显著为正且护栏满足非劣界 → 全量；否则回滚；预定 3 次分析（等信息间隔）的 O'Brien-Fleming 边界 [3.47, 2.454, 2.003]，最大样本量需放大 1.018 倍；不按 p 值随意停止。
+- 停止条件：SRM 报警；任一护栏越过非劣界；中期分析越过无效边界或有害方向的边界；回滚：停止 B 组投放、恢复 A 策略；数据、日志与冻结策略文件保留以便复盘。
 
-## 7. 负结果与方法局限（如实记录）
+## 7. 估计器对照与识别诊断（`07_policy_evaluation.py` → `policy_evaluation.json`）
 
-1. **Uplift 模型没有显著打败响应模型（visit）**：冠军 − Response 的 ΔQini = -0.0101，Holm p = 1.000。在 Criteo 上访问倾向与广告增量高度正相关（响应模型前 20% 实测 uplift 4.018 pp，冠军前 20% 为 3.161 pp），因此“按响应率投放”在 visit 上并不像教科书里那样浪费。Uplift 建模的价值需要靠上线 A/B 而非离线点估计证明。
-2. **宽预算下冠军策略的离线提升不显著**：30% 预算时相对响应模型策略只有 -1.46%（CI 跨 0）；所有扫描预算下差异都不显著。Uplift 模型相对“按响应率投放”的价值是有条件的——预算越紧越有价值；第 6 节的 +5% / +10% / +15% 只是“可检测的门槛”，不是预期效果。
-3. **冠军选择的赢家诅咒**：Valid 选出的 DragonNet 在 Test 上排第 6，Test 最高的是 S-Learner；两者差异 Holm p = 0.447，不显著。 单次 Valid 点估计选模存在噪声，生产上应结合 Bootstrap CI 选择更简单 / 更稳定的模型。
-4. **S-Learner 收缩并未拖累排序**：尽管 `treatment` 只占 3.0% 的分裂、τ̂ 被压缩，S-Learner 的 Test Qini 仍排第 1（0.0987），分位 Spearman +0.915。收缩影响的是 τ̂ 的**绝对量级**（不能直接用于 V·τ̂ > C 决策，需校准），而不一定是排序。
-5. **稀疏 conversion 的方差**：见 3.4，Qini CI 宽度约为 visit 的 4.9 倍；conversion 冠军（DragonNet）与 Response 模型、T-Learner、X-Learner、DR-Learner 的差异在 Holm 校正后不显著，其中 Response 模型的 Test Qini（0.2798）与冠军（0.2844）几乎相同。conversion 上要分辨模型需要比 visit 大约 24 倍的样本。
-6. **因果森林的计算瓶颈**：GRF 只用了 33.3% 的训练数据就耗时 29 秒，而 LightGBM 元学习器用全量数据只需 3–6 秒。另外，LightGBM 的 OpenMP 线程默认会自旋等待，可能抢占 econml 的 joblib 并行；所有入口统一设置 `OMP_WAIT_POLICY=PASSIVE`（`engineering_benchmark.json`：100,000 行真实数据、系统 1 分钟负载 11–14，默认 23.3 秒 vs PASSIVE 22.5 秒，比值 1.04）。开发中曾在合成数据上观察到默认设置下因果森林明显变慢，但这个受控基准没有复现，因此它只是一个无代价的防护（PASSIVE 下拟合没有变慢），不作为结论。
-7. **没有找到真实的 Sleeping Dogs**：模型标出的负增益人群实测 uplift 不显著为负（0.251 pp）。
+同一对策略（A = Response 模型 前 B%，B = 冻结冠军 Causal Forest 前 B%）、同一批 Test 用户上，并列三种估计：**DM** 只用结果模型 m0 + π(m1 − m0)；**Hájek** 按策略质量与 1/e 自归一化（02b 冻结的主估计器）；**DR** 用 AIPW 增强结果 A1 = m1 + T(Y − m1)/e、A0 = m0 + (1 − T)(Y − m0)/(1 − e)，Δ = mean[(π_B − π_A)(A1 − A0)]。m0 / m1 / e 都是 02 交叉拟合、只在 Train 上拟合的样本外预测。SE 为独立行近似，未计入 nuisance 与策略选择的不确定性。
+
+| 估计器 | A 访问率 | B 访问率 | 差值 B − A [95% CI] | 相对 | 增量访问（× N） |
+|---|---|---|---|---|---|
+| DM | 4.718% | 4.760% | 0.042 pp [+0.039, +0.046] | +0.90% | +85 |
+| Hájek（主） | 4.754% | 4.665% | -0.090 pp [-0.196, +0.016] | -1.89% | -180 |
+| DR（AIPW） | 4.740% | 4.646% | -0.094 pp [-0.189, +0.002] | -1.98% | -187 |
+
+冻结的 30% 预算下，DR 与 Hájek 的点估计相差 -0.0038 pp，方向一致，两者的区间都覆盖 0。DM 的区间明显更窄，因为它不含结果噪声、只反映结果模型自身的判断，外推偏差无法从它的 SE 中看出。运行时恒等式：同一策略自比差值 = 0.0、SE = 0.0；DR 的全投 − 全不投 = 0.7621 pp，与 AIPW 平均效应 0.7621 pp 一致。
+
+![estimators](../artifacts/dev/policy_value_estimators.png)
+
+**两种绝对增量口径对账**（`estimator_reconciliation.csv`）：前沿口径 = 各策略触达人群内的自归一化组间差 × 触达人数，总体口径 = 全体用户访问率差 × N。两者的子群与分母不同，有限样本中不保证相等；不要用一种口径的点值配另一种口径的区间。
+
+| 预算 | 角色 | 前沿口径 B − A [±1.96 SE] | 总体 Hájek B − A [±1.96 SE] | 总体 DR B − A [±1.96 SE] | 前沿 − 总体 Hájek |
+|---|---|---|---|---|---|
+| 10% | 探索 | +173 ± 266 | +91 ± 260 | +78 ± 226 | +82 |
+| 20% | 探索 | -297 ± 242 | -265 ± 236 | -303 ± 213 | -32 |
+| 30% | 主 | -246 ± 217 | -180 ± 211 | -187 ± 191 | -66 |
+| 50% | 探索 | -170 ± 191 | -184 ± 189 | -179 ± 173 | +14 |
+
+**识别诊断**：
+- 重叠性：原始 e(X) 在处理组的 0.1% / 99.9% 分位为 0.8348 / 0.9020，对照组为 0.8348 / 0.8978；裁剪到 [0.05, 0.95] 的比例 0.000%。对照组最大权重 11.6，前 1% 权重占 1.3%，有效样本量为名义的 99.8%。
+- 平衡：加权前最大 |SMD| = 0.0465，按 e(X) 加权后 0.0147；0 个特征加权后 |SMD| 反而变大。
+- 决策不一致人群：两种策略在 15.2% 的用户上做出不同决策（处理组 25,903 人、对照组 4,593 人，对照部分的有效样本量 4,586）；策略差只来自这部分用户。
+- 倾向模型敏感性（常数 / 逻辑回归 / LightGBM × 裁剪 [0.01, 0.99]、[0.05, 0.95]、[0.10, 0.90]，`propensity_sensitivity.csv`）：主预算下 Hájek 差值在 -0.090 pp 到 -0.076 pp 之间，DR 在 -0.095 pp 到 -0.094 pp 之间（方向全部一致）；全量 ATE 的 Hájek 估计在 0.803 pp–1.035 pp，AIPW 在 0.756 pp–0.762 pp。常数倾向对应“当作单一 RCT”，与加权口径的差距说明结论对调整方法敏感；但仅凭这些数字不能把差异全部归因于子实验分配率，公开数据经过非均匀抽样，加权值也不是已知真值。
+- LATE 专项（同一 e(X) 权重、同一 Test 人群）：资格对访问的 ITT = 0.836 pp，对实际曝光的一阶段 = 3.51%（z = 79），Wald 比值 = 23.85 pp（95% CI [16.83, 30.87] pp）。相关性与单调性（单边不依从）有数据支持；排除限制与无干扰无法用数据检验；依从者效应不能外推到全部用户。
+
+## 8. 负结果与方法局限（如实记录）
+
+1. **Uplift 模型没有显著打败响应模型（visit）**：冠军 − Response 的 ΔQini = -0.0117，Holm p = 1.000。在 Criteo 上访问倾向与广告增量高度正相关（响应模型前 20% 实测 uplift 4.022 pp，冠军前 20% 为 3.280 pp），因此“按响应率投放”在 visit 上并不像教科书里那样浪费。Uplift 建模的价值需要靠上线 A/B 而非离线点估计证明。
+2. **冻结预算下冠军策略的离线提升不显著**：30% 预算时相对响应模型策略为 -1.89%（CI 跨 0）；所有扫描预算下差异都不显著。第 6 节的 +5% / +10% / +15% 只是“可检测的门槛”，不是预期效果。
+3. **冠军选择的赢家诅咒**：Model Valid 上冻结的 Causal Forest 在 Test 上排第 5，Test 最高的是 S-Learner；两者差异 Holm p = 0.307，不显著。 单次验证集点估计选模存在噪声，生产上应结合 Bootstrap CI 选择更简单 / 更稳定的模型。
+4. **S-Learner 收缩并未拖累排序**：尽管 `treatment` 只占 3.0% 的分裂、τ̂ 被压缩，S-Learner 的 Test Qini 仍排第 1（0.0990），分位 Spearman +0.915。收缩影响的是 τ̂ 的**绝对量级**（不能直接用于 V·τ̂ > C 决策，需校准），而不一定是排序。
+5. **稀疏 conversion 的方差与选模噪声**：见 3.4，Qini CI 宽度约为 visit 的 5.0 倍；Model Valid 上冻结的 conversion 冠军（DragonNet）在 Test 上显著优于 DR-Learner，与 Response 模型、S-Learner、T-Learner、X-Learner、IPW-TO 无显著差异（Holm 校正）。Response 模型的 Test Qini（0.2798）高于冠军（0.2655）。Model / Policy Valid 各自只有几百个对照组转化事件，单次验证集选模在这里明显失效；conversion 上要分辨模型需要比 visit 大约 25 倍的样本。
+6. **因果森林的计算瓶颈**：GRF 只用了 33.3% 的训练数据就耗时 27 秒，而 LightGBM 元学习器用全量数据只需 3–7 秒。另外，LightGBM 的 OpenMP 线程默认会自旋等待，可能抢占 econml 的 joblib 并行；所有入口统一设置 `OMP_WAIT_POLICY=PASSIVE`（`engineering_benchmark.json`：100,000 行真实数据、系统 1 分钟负载 11–14，默认 23.3 秒 vs PASSIVE 22.5 秒，比值 1.04）。开发中曾在合成数据上观察到默认设置下因果森林明显变慢，但这个受控基准没有复现，因此它只是一个无代价的防护（PASSIVE 下拟合没有变慢），不作为结论。
+7. **没有找到真实的 Sleeping Dogs**：模型标出的负增益人群实测 uplift 不显著为负（0.598 pp）。
 8. **Hillstrom LP 的离线收益不可分辨**：见 5.2，测试集小、spend 重尾，IPW 置信区间跨 0；LP 相对贪心 / 随机的优势只体现在“预测目标”上。
-9. **深度因果网络在 12 维稠密表格上没有显著优于树模型元学习器**：DragonNet − X-Learner 的 ΔQini = -0.0051（p = 0.567），训练 8 秒（`mps`）。整体校准上，τ̂ 均值减去 e(X) 加权 ATE：DragonNet -0.242 pp，X-Learner -0.088 pp。在只有 12 个匿名连续特征的数据上，GBDT 的分裂已能捕捉主要异质性，深度表征没有额外信息可挖；DragonNet 的优势在于高维稀疏 ID / 序列特征的 Embedding、多处理臂共享表征与端到端联合训练，这些场景本数据无法检验。另外 MPS 上的浮点运算不保证逐位可复现，重跑的 Valid Qini 可能有小幅波动。
-10. **Pacing 结论来自仿真**：24 时段的流量曲线、人群质量倾斜与 25% 的流量超预期都是 `config.yaml` 中声明的构造，不是 Criteo 的真实到达时间；它验证的是控制方法在“流量超预期 + 日内质量波动”下的相对表现，绝对收益数字不能外推到真实投放。
-11. **朴素 ITT 高估了绝对效应**：Criteo 的处理比例随子实验（从而随 X）变化，Test 上朴素组间差 1.035 pp 与 e(X) 加权的 0.825 pp 相差 0.209 pp；Valid 上同样如此（1.034 pp vs 0.798 pp）。因此全报告的效应量统一采用 e(X) 加权口径（第 1 节同时列出朴素组间差以便对照），排序指标 Qini / AUUC 沿用未加权定义并在 3.3 节给出加权版。代价是结论依赖 e(X) 模型设定正确，且 SE 未计入 e(X) 的估计误差。第 6 节旧版用常数 p 的未归一化 HT 估计策略价值，同样受此影响（核对预算下最多高估 0.092 pp），已改为 e(X) 加权 Hájek，并加了一致性与“不高于全部触达”的运行时断言。
-12. **LATE 的外推性**：LATE 只描述依从者；投放决策依据的是 ITT 口径的 CATE。若要优化“曝光后的效果”，需要竞价 / 曝光层面的额外实验。
+9. **深度因果网络在 12 维稠密表格上没有显著优于树模型元学习器**：DragonNet − X-Learner 的 ΔQini = +0.0134（p = 0.144），训练 26 秒（`mps`）。整体校准上，τ̂ 均值减去 e(X) 加权 ATE：DragonNet -0.021 pp，X-Learner -0.090 pp。在只有 12 个匿名连续特征的数据上，GBDT 的分裂已能捕捉主要异质性，深度表征没有额外信息可挖；DragonNet 的优势在于高维稀疏 ID / 序列特征的 Embedding、多处理臂共享表征与端到端联合训练，这些场景本数据无法检验。另外 MPS 上的浮点运算不保证逐位可复现，重跑的 Valid Qini 可能有小幅波动。
+10. **多种子稳定性（dev，训练种子）不支持冻结预算下的提升**：5 次运行中 DR 差值为正的比例 0%（范围 -0.050 pp – -0.023 pp），Test Qini 均值最高的是 Response 模型；冠军频次 T-Learner ×4、X-Learner ×1。
+11. **多种子稳定性（dev，切分种子）不支持冻结预算下的提升**：5 次运行中 DR 差值为正的比例 0%（范围 -0.105 pp – -0.008 pp），Test Qini 均值最高的是 Response 模型；冠军频次 DR-Learner ×4、X-Learner ×1。
+12. **在线对偶梯度在不利场景下明显退化**：压力测试 `quality_peak_morning` 中它的预测价值只有事后基准的 82.0%（P5 81.3%）。配速依赖参考日消耗曲线的代表性，上线前需要按日内质量变化更新目标曲线或加入实时质量估计。
+13. **Pacing 结论来自仿真**：24 时段的流量曲线、人群质量倾斜与 25% 的流量超预期都是 `config.yaml` 中声明的构造，不是 Criteo 的真实到达时间；它验证的是控制方法在“流量超预期 + 日内质量波动”下的相对表现，绝对收益数字不能外推到真实投放。
+14. **朴素 ITT 高估了绝对效应**：Criteo 的处理比例随子实验（从而随 X）变化，Test 上朴素组间差 1.035 pp 与 e(X) 加权的 0.836 pp 相差 0.198 pp；Policy Valid 上同样如此（1.034 pp vs 0.804 pp）。因此全报告的效应量统一采用 e(X) 加权口径（第 1 节同时列出朴素组间差以便对照），排序指标 Qini / AUUC 沿用未加权定义并在 3.3 节给出加权版。代价是结论依赖 e(X) 模型设定正确，且 SE 未计入 e(X) 的估计误差。第 6 节旧版用常数 p 的未归一化 HT 估计策略价值，同样受此影响（核对预算下最多高估 0.066 pp），已改为 e(X) 加权 Hájek，并加了一致性与“不高于全部触达”的运行时断言。
+15. **LATE 的外推性**：LATE 只描述依从者；投放决策依据的是 ITT 口径的 CATE。若要优化“曝光后的效果”，需要竞价 / 曝光层面的额外实验。
 
-## 8. 复现与产物索引
+## 附录 A. 稳定性（`08_robustness.py --dev` → `artifacts/dev/robustness.json`）
+
+在 1,000,000 行开发样本上拆开两类随机性（种子 [42, 123, 2026, 3407, 9527]，模型 Response 模型, T-Learner, X-Learner, DR-Learner，cpu (LightGBM)）：训练稳定性只换模型种子（同一切分），切分稳定性换切分种子重新划分四段；两者都按同一规则在 Model Valid 上选冠军，在各自的 Test 上报告冻结预算 30% 下冠军 − 响应模型的差值。不同切分重复使用同一批原始样本，结果相关；离散程度是稳健性描述，不能当作独立线上实验。因果森林与 DragonNet 未纳入。
+
+| 随机性来源 | 冠军频次 | Hájek 差值范围 | DR 差值范围 | Test Qini 均值±标准差 | select_on_validation 会选的预算 |
+|---|---|---|---|---|---|
+| 训练种子 | T-Learner ×4、X-Learner ×1 | -0.079 pp – -0.010 pp（为正 0%） | -0.050 pp – -0.023 pp（为正 0%） | Response 模型 0.0880±0.0002、T-Learner 0.0796±0.0035、X-Learner 0.0788±0.0026、DR-Learner 0.0838±0.0027 | 10% ×2、20% ×2、30% ×1 |
+| 切分种子 | DR-Learner ×4、X-Learner ×1 | -0.125 pp – 0.002 pp（为正 20%） | -0.105 pp – -0.008 pp（为正 0%） | Response 模型 0.0868±0.0020、T-Learner 0.0803±0.0177、X-Learner 0.0864±0.0119、DR-Learner 0.0778±0.0093 | 10% ×4、20% ×1 |
+
+只换训练种子时，各模型前 30% 人群与种子 42 的最小期望重合度：Response 模型 98.3%、T-Learner 89.2%、X-Learner 87.9%、DR-Learner 74.2%。
+
+![seeds](../artifacts/dev/robustness_seeds.png)
+
+## 9. 复现与产物索引
 
 ```bash
 conda env create -f environment.yml && conda activate uplift
 pytest -v
 bash scripts/run_all.sh --full
+python experiments/08_robustness.py --dev   # 稳定性附录
 ```
 
 | 阶段 | 耗时（秒） | 峰值内存（GB） |
 |---|---|---|
-| 01_rct_audit_and_split | 17 | 2.04 |
-| 02_baseline_vs_uplift | 266 | 1.43 |
-| 03_evaluation_and_bootstrap | 101 | 0.83 |
-| 04_segment_profiling | 1 | 0.47 |
-| 05_budget_optimization | 7 | 0.56 |
-| 06_online_ab_plan | 3 | 0.46 |
-| 02_baseline_vs_uplift[dragonnet] | 16 | 1.00 |
+| 01_rct_audit_and_split | 21 | 2.88 |
+| 02_baseline_vs_uplift | 269 | 1.73 |
+| 03_evaluation_and_bootstrap | 121 | 0.70 |
+| 04_segment_profiling | 2 | 0.46 |
+| 05_budget_optimization | 35 | 0.55 |
+| 06_online_ab_plan | 10 | 0.65 |
+| 02_baseline_vs_uplift[dragonnet] | 46 | 1.07 |
+| 02b_select_and_freeze | 1 | 0.52 |
+| 07_policy_evaluation | 2 | 0.86 |
+| 08_robustness | 796 | 2.87 |
 
 | 产物 | 内容 |
 |---|---|
@@ -432,5 +520,10 @@ bash scripts/run_all.sh --full
 | `evaluation_summary.json`、`model_comparison.csv`、`decile_tables.csv`、`uplift_at_k.csv` | 全部评估指标、Bootstrap CI、配对检验 |
 | `segment_profile.json`、`segment_table.csv` | 四象限画像、营销类型、补贴浪费、代理树 |
 | `budget_optimization.json`、`budget_frontier_criteo.csv`、`lp_allocation_hillstrom.csv`、`sensitivity_*.csv`、`online_pacing_simulation.png` | 前沿（加权与未加权）、LP、敏感性、百万级对偶与 24 时段 Pacing |
-| `ab_plan.json`、`ab_sample_size.csv` | 样本量、CUPED、门禁参数 |
-| `run_meta.json` | 各阶段耗时、峰值内存、硬件与包版本 |
+| `ab_plan.json`、`ab_sample_size.csv` | 主结果、探索性扫描、样本量、CUPED、门禁参数 |
+| `frozen_policy.json`、`policy/<run_id>/selection_log.csv`、`splits.json` | 冻结决策、决策哈希与输入指纹、验证集上的全部候选、切分清单 |
+| `policy_evaluation.json`、`policy_value.csv`、`estimator_reconciliation.csv`、`propensity_sensitivity.csv` | DM / Hájek / DR 并列、两种增量口径对账、重叠性 / 平衡 / ESS / 倾向模型敏感性、LATE 一阶段 |
+| `run_meta.json`、`manifest.json` | 各阶段耗时、峰值内存、硬件与包版本；运行清单（数据来源、代码、环境、冻结策略与全部产物指纹） |
+| `budget_optimization.json → dual_and_pacing`、`pacing_trials.csv`、`pacing_stress.png` | 最优性证书、MILP 基准、压力测试逐次结果 |
+| `artifacts/dev/robustness.json`、`seed_summary.csv` | 稳定性附录（训练种子 / 切分种子） |
+| `reports/archive/causal_uplift_report_v1.md` | V1 报告（策略冻结前），仅作对照 |

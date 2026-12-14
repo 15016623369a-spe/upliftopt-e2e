@@ -196,7 +196,7 @@ def build(mode: str) -> str:
     if resp_vs:
         w(f"4. **对“错误业务基线”**：冠军相对 Response 模型的 ΔQini = {num(resp_vs['diff_observed'])}（95% CI {ci(resp_vs['ci_low'], resp_vs['ci_high'])}，Holm p = {pval(resp_vs['p_holm'])}，{sig(resp_vs['p_holm'])}）。"
           + (f"在冻结的 {Bp:.0%} 预算下（5.1 节，e(X) 加权），冠军带来 {intc(f_ch[Bp]['incremental'])} 次增量访问，Response 模型 {intc(f_rs[Bp]['incremental'])} 次"
-             f"（{(f_ch[Bp]['incremental'] / f_rs[Bp]['incremental'] - 1) * 100:+.0f}%），随机投放 {intc(f_rd[Bp]['incremental'])} 次；其余预算见 5.1 节前沿（探索性）。" if Bp in f_ch else ""))
+             f"（{(f_ch[Bp]['incremental'] / f_rs[Bp]['incremental'] - 1) * 100:+.1f}%），随机投放 {intc(f_rd[Bp]['incremental'])} 次；其余预算见 5.1 节前沿（探索性）。" if Bp in f_ch else ""))
     scan = P.get("exploratory_results", [])
     ex = exploratory_text(P)
     w(f"5. **主结果（冻结策略）**：{primary_text(P)}。" + (f"{ex}。" if ex else "")
@@ -398,7 +398,8 @@ def build(mode: str) -> str:
     sig_c = [LBL[m] for m, v in vsc.items() if v["significant_holm"]]
     w(f"\n`{sec}` 基率只有 {pct(pop['conversion_rate'], 2)}，Qini 置信区间平均宽 {sum(v['conversion_qini_ci_width'] for v in vc.values()) / len(vc):.3f}，"
       f"是 `visit` 的 {sum(v['conversion_qini_ci_width'] for v in vc.values()) / sum(v['visit_qini_ci_width'] for v in vc.values()):.1f} 倍；"
-      f"冠军（{LBL[evs['champion']]}）与其余 {len(vsc)} 个模型的差异中，Holm 校正后显著的只有{('：' + '、'.join(sig_c)) if sig_c else '：无'}。"
+      f"冠军（{LBL[evs['champion']]}）与其余 {len(vsc)} 个模型的差异中，Holm 校正后显著更好的：{'、'.join(LBL[m] for m, v in vsc.items() if v['significant_holm'] and v['diff_observed'] > 0) or '无'}；"
+      f"显著更差的：{'、'.join(LBL[m] for m, v in vsc.items() if v['significant_holm'] and v['diff_observed'] < 0) or '无'}。"
       f"这是选择 `{tgt}` 作为主目标的原因。（`{sec}` 消融未训练因果森林以节省时间，配置项 `modes.*.secondary_cf`。）\n")
 
     # ------------------------------------------------------------ 4. 画像
@@ -796,10 +797,16 @@ def build(mode: str) -> str:
         items.append(f"**S-Learner 收缩并未拖累排序**：尽管 `treatment` 只占 {pct(s_share or 0, 1)} 的分裂、τ̂ 被压缩，S-Learner 的 Test Qini 仍排第 {ranked.index('s_learner') + 1}（{num(s_tab['qini'])}），"
                      f"分位 Spearman {s_tab['decile_spearman']:+.3f}。收缩影响的是 τ̂ 的**绝对量级**（不能直接用于 V·τ̂ > C 决策，需校准），而不一定是排序。")
     ns_c = [LBL[m] for m, v in vsc.items() if not v["significant_holm"]]
-    items.append(f"**稀疏 conversion 的方差**：见 3.4，Qini CI 宽度约为 visit 的 {sum(v['conversion_qini_ci_width'] for v in vc.values()) / sum(v['visit_qini_ci_width'] for v in vc.values()):.1f} 倍；"
-                 f"conversion 冠军（{LBL[evs['champion']]}）与 {'、'.join(ns_c) if ns_c else '任何模型'} 的差异在 Holm 校正后不显著"
-                 + (f"，其中 Response 模型的 Test Qini（{num(evs['test']['response']['qini'])}）与冠军（{num(evs['test'][evs['champion']]['qini'])}）几乎相同。" if "response" in evs["test"] and evs["champion"] != "response" else "。")
-                 + f"conversion 上要分辨模型需要比 visit 大约 {(sum(v['conversion_qini_ci_width'] for v in vc.values()) / sum(v['visit_qini_ci_width'] for v in vc.values())) ** 2:.0f} 倍的样本。")
+    worse_c = [LBL[m] for m, v in vsc.items() if v["significant_holm"] and v["diff_observed"] < 0]
+    better_c = [LBL[m] for m, v in vsc.items() if v["significant_holm"] and v["diff_observed"] > 0]
+    ratio_c = sum(v['conversion_qini_ci_width'] for v in vc.values()) / sum(v['visit_qini_ci_width'] for v in vc.values())
+    rq, cq = evs["test"].get("response", {}).get("qini"), evs["test"][evs["champion"]]["qini"]
+    parts_c = ([f"显著劣于 {'、'.join(worse_c)}"] if worse_c else []) + ([f"显著优于 {'、'.join(better_c)}"] if better_c else []) \
+        + ([f"与 {'、'.join(ns_c)} 无显著差异"] if ns_c else [])
+    items.append(f"**稀疏 conversion 的方差与选模噪声**：见 3.4，Qini CI 宽度约为 visit 的 {ratio_c:.1f} 倍；Model Valid 上冻结的 conversion 冠军（{LBL[evs['champion']]}）"
+                 f"在 Test 上{'，'.join(parts_c)}（Holm 校正）。"
+                 + (f"Response 模型的 Test Qini（{num(rq)}）{'高于' if rq > cq else '低于'}冠军（{num(cq)}）。" if rq is not None and evs["champion"] != "response" else "")
+                 + f"Model / Policy Valid 各自只有几百个对照组转化事件，单次验证集选模在这里明显失效；conversion 上要分辨模型需要比 visit 大约 {ratio_c ** 2:.0f} 倍的样本。")
     if "causal_forest" in mt["models"]:
         cf = mt["models"]["causal_forest"]
         trees = [m for m in models if m not in ("causal_forest", "dragonnet")]
@@ -844,7 +851,7 @@ def build(mode: str) -> str:
         av = P["estimator_check"].get("ate_valid")
         items.append(f"**朴素 ITT 高估了绝对效应**：Criteo 的处理比例随子实验（从而随 X）变化，Test 上朴素组间差 {pp(ate_w['naive_diff_in_means'], 3)} "
                      f"与 e(X) 加权的 {pp(ate_w['hajek_e'], 3)} 相差 {pp(ate_w['naive_diff_in_means'] - ate_w['hajek_e'], 3)}"
-                     + (f"；Valid 上同样如此（{pp(av['naive_diff_in_means'], 3)} vs {pp(av['hajek_e'], 3)}）。" if av else "。"))
+                     + (f"；Policy Valid 上同样如此（{pp(av['naive_diff_in_means'], 3)} vs {pp(av['hajek_e'], 3)}）。" if av else "。"))
         pol_ec = P["estimator_check"]["policies"]
         ht_gap = max(c["ht_constant_p_old"] - c["hajek_e"] for c in pol_ec.values())
         items[-1] += ("因此全报告的效应量统一采用 e(X) 加权口径（第 1 节同时列出朴素组间差以便对照），排序指标 Qini / AUUC 沿用未加权定义并在 3.3 节给出加权版。"
