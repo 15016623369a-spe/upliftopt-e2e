@@ -55,6 +55,11 @@ def sig(p: float) -> str:
     return "显著" if p < ALPHA else "不显著"
 
 
+def pd_frame(rows: list[dict]):
+    import pandas as pd
+    return pd.DataFrame(rows)
+
+
 def table(header: list[str], rows: list[list]) -> str:
     out = ["| " + " | ".join(header) + " |", "|" + "|".join(["---"] * len(header)) + "|"]
     out += ["| " + " | ".join(str(c) for c in r) + " |" for r in rows]
@@ -507,50 +512,75 @@ def build(mode: str) -> str:
     DP = B.get("dual_and_pacing")
     if DP:
         sd, pc5, A5 = DP["static_dual"], DP["online_pacing"], DP["assumptions"]
-        w("### 5.3 百万级拉格朗日对偶分配与 24 时段在线 Pacing（Criteo Test）\n")
-        w(f"**价值与成本**：v_i = V·τ̂_i（V = {A5['value_per_visit']}，τ̂ 为冠军得分经 Policy Valid 上加权分箱 + PAVA 校准后再做分段线性插值，避免分箱查表造成的大面积并列）；"
-          f"触达成本按响应模型得分（活跃度代理）三分位分为 {sd['cost_tiers']}（切点在 Policy Valid 上冻结）。日预算 = {pct(A5['budget_frac'], 0)} × 全员触达总成本。\n")
-        dd, ec5 = sd["dual"], sd["equal_cost_ranking"]
-        w("**静态对偶**：拉格朗日松弛后每个用户独立决策——触达当且仅当 V·τ̂_i − (1+λ)·c_i > 0；对 λ 二分，再把剩余预算按 (v/c, 原始得分) 补给边际用户。\n")
-        w(table(["方法", "触达人数", "支出", "预算贴合误差", "预测净收益", "实测增量访问（加权）[95% CI]", "实测净收益"], [
-            [f"拉格朗日对偶（λ* = {sd['lambda']:.3f}，{sd['iterations']} 次二分，{sd['seconds'] * 1000:.1f} ms）", intc(dd["n_treated"]), f"{dd['spend']:,.1f}",
-             pct_small(sd["fit_error"]), f"{dd['predicted_net']:,.1f}",
-             f"{intc(dd['incremental'])} [{intc(dd['incremental_ci_low'])}, {intc(dd['incremental_ci_high'])}]", f"{dd['net_value']:,.1f}"],
-            ["等成本排序（忽略成本差异，按 V·τ̂ 装满预算）", intc(ec5["n_treated"]), f"{ec5['spend']:,.1f}",
-             pct_small((sd["budget"] - ec5["spend"]) / sd["budget"]), f"{ec5['predicted_net']:,.1f}",
-             f"{intc(ec5['incremental'])} [{intc(ec5['incremental_ci_low'])}, {intc(ec5['incremental_ci_high'])}]", f"{ec5['net_value']:,.1f}"]]))
-        lc = sd["lp_check"]
-        w(f"\n全量 {intc(sd['n_users'])} 个用户的对偶求解耗时 {sd['seconds'] * 1000:.1f} ms，预算贴合误差 {pct_small(sd['fit_error'])}。"
-          f"在 {intc(lc['n_users'])} 人子样本上与 HiGHS 精确 LP 交叉验证：LP 目标 {lc['lp_objective']:.3f}（{lc['lp_seconds'] * 1000:.0f} ms），"
-          f"对偶 {lc['dual_objective']:.3f}（{lc['dual_seconds'] * 1000:.1f} ms），差距 {lc['lp_objective'] - lc['dual_objective']:.4f}，小于单个用户的最大价值 {lc['max_single_user_value']:.4f}。"
-          f"对偶相对等成本排序的预测净收益{'高' if dd['predicted_net'] >= ec5['predicted_net'] else '低'} {abs(dd['predicted_net'] - ec5['predicted_net']):,.1f}"
-          f"（{(dd['predicted_net'] / ec5['predicted_net'] - 1) * 100:+.2f}%）。")
-        rel5 = abs(dd["predicted_net"] / ec5["predicted_net"] - 1)
-        overlap5 = not (dd["incremental_ci_low"] > ec5["incremental_ci_high"] or ec5["incremental_ci_low"] > dd["incremental_ci_high"])
+        w("### 5.3 百万级离散预算分配的最优性证书与 24 时段在线 Pacing（Criteo Test）\n")
+        w(f"**价值与成本**：v_i = V·τ̂_i（V = {A5['value_per_visit']}，τ̂ 为冠军得分经 Policy Valid 上加权分箱 + PAVA 校准后再做分段线性插值）；"
+          f"触达成本按响应模型得分三分位分为 {sd['cost_tiers']}（切点在 Policy Valid 上冻结），以整数最小货币单位 {sd['cost_unit']} 计。"
+          f"日预算 = {pct(A5['budget_frac'], 0)} × 全员触达总成本。目标是离散问题 max Σx_i(v_i − c_i)，Σc_i x_i ≤ B，x_i ∈ {{0, 1}}。\n")
+        w("**为什么要证书**：按 v/c 装满预算只说明钱花完了；成本不同时它一般不是净收益最优。最小反例（`tests/test_optimality.py`）：预算 0.030，"
+          "A（v 0.050，c 0.020）与 B（v 0.069，c 0.030），阈值法选 A 得净 0.030，枚举最优只选 B 得 0.039。"
+          "因此对每次分配报告可行解给出的下界 L = Σx(v − c)、拉格朗日弱对偶上界 U(λ) = λB + Σmax(0, v − (1+λ)c) 与差距；"
+          "补齐阶段放不下的用户跳过、后面更便宜的用户仍会被考虑，最后在阈值附近做只会变好的单点替换。\n")
+        ce, ls_, mc, lc = sd["certificate"], sd["local_swap"], sd["milp_check"], sd["lp_check"]
+        dd, dsw, ec5 = sd["dual"], sd["dual_swap"], sd["equal_cost_ranking"]
+        w(table(["方法", "触达人数", "支出", "预测价值 Σv", "预测净收益 Σ(v−c)", "离线增量访问（加权）[95% CI]"], [
+            [f"对偶阈值 + 跳过补齐（λ = {sd['lambda']:.3f}，{sd['iterations']} 次二分，{sd['seconds'] * 1000:.1f} ms）", intc(dd["n_treated"]), f"{dd['spend']:,.1f}",
+             f"{dd['predicted_value']:,.1f}", f"{dd['predicted_net']:,.2f}", f"{intc(dd['incremental'])} [{intc(dd['incremental_ci_low'])}, {intc(dd['incremental_ci_high'])}]"],
+            [f"+ 局部替换（{ls_['rounds']} 步，{ls_['seconds'] * 1000:.0f} ms）", intc(dsw["n_treated"]), f"{dsw['spend']:,.1f}",
+             f"{dsw['predicted_value']:,.1f}", f"{dsw['predicted_net']:,.2f}", f"{intc(dsw['incremental'])} [{intc(dsw['incremental_ci_low'])}, {intc(dsw['incremental_ci_high'])}]"],
+            ["等成本排序（忽略成本差异）", intc(ec5["n_treated"]), f"{ec5['spend']:,.1f}", f"{ec5['predicted_value']:,.1f}", f"{ec5['predicted_net']:,.2f}",
+             f"{intc(ec5['incremental'])} [{intc(ec5['incremental_ci_low'])}, {intc(ec5['incremental_ci_high'])}]"]]))
+        w(f"\n**证书**（全量 {intc(sd['n_users'])} 人）：可行净收益 L = {ce['lower_net']:,.3f}，对偶上界 U = {ce['upper_net']:,.3f}（λ = {ce['lambda_used']:.4f}），"
+          f"绝对差 {ce['abs_gap']:.4f}、相对差 {pct_small(ce['rel_gap'])}，剩余预算 {ce['remaining_budget']:.3f}；证书计算 {ce['seconds'] * 1000:.1f} ms。"
+          f"局部替换{'把净收益提高了 ' + format(ls_['gain_net'], '.4f') if ls_['rounds'] else '没有找到可行的改进'}。"
+          f"{sd['timing_note']}。\n")
+        w(f"**精确基准**：{intc(mc['n_users'])} 人子样本上 HiGHS 混合整数规划的最优值 {mc['milp_objective']:.4f}（{mc['milp_seconds']:.2f} 秒，{mc['milp_status'].split('(')[-1].rstrip(')')}），"
+          f"对偶可行解 {mc['dual_lower']:.4f}、加局部替换 {mc['dual_swap_lower']:.4f}、对偶上界 {mc['dual_upper']:.4f}，"
+          f"可行解距 MILP 最优 {mc['dual_gap_to_milp']:.4f}（运行时断言 可行解 ≤ MILP ≤ 上界）。{intc(lc['n_users'])} 人子样本上的 LP 松弛上界为 {lc['lp_relaxation']:.4f}"
+          f"（{lc['note']}）。这些差距只说明本数据、本成本结构下的情形，不能外推到成本差异更大的场景。\n")
+        rel5 = abs(dd["predicted_net"] / ec5["predicted_net"] - 1) if ec5["predicted_net"] else 0
         if rel5 < 0.005:
-            w(f"在本场景的 {len(sd['cost_tiers'])} 档成本（最高 / 最低 = {max(sd['cost_tiers']) / min(sd['cost_tiers']):.1f} 倍）下，对偶与等成本排序几乎没有差别"
-              + ("，实测增量的置信区间也相互重叠" if overlap5 else "") +
-              "——这是一个如实记录的中性结果：对偶的价值在于把百万级分配变成毫秒级、给出可解释的影子价格 λ*（边际 1 元预算的价值），"
-              "以及在成本差异更大或多臂场景下的最优性保证，而不在于本场景的收益提升。\n")
-        else:
-            w("")
+            w(f"在 {len(sd['cost_tiers'])} 档成本（最高 / 最低 = {max(sd['cost_tiers']) / min(sd['cost_tiers']):.1f} 倍）下，对偶与等成本排序的预测净收益几乎相同"
+              f"（{(dd['predicted_net'] / ec5['predicted_net'] - 1) * 100:+.2f}%）——如实记录的中性结果：对偶的价值在于给出带证书的可行解与影子价格 λ，"
+              "而不在于本场景的收益提升。\n")
         st5 = pc5["strategies"]
-        w(f"**24 时段在线 Pacing（仿真）**：把 Policy Valid 当作“前一日”，在其上求静态阈值 λ0 = {pc5['lambda0_reference_day']:.3f} 和逐时段目标消耗曲线；"
-          f"Test 当作当日，用户按配置中的早晚双峰流量与晚高峰更高的人群质量分配到 24 个时段（P(h|i) ∝ w_h·exp({A5['quality_tilt']}·u_i·s_h)），"
-          f"且当日实际流量比预测多 {pct(A5['traffic_surge'] - 1, 0)}——日预算按预测流量制定（{pc5['budget_day']:,.1f}），耗尽即停。"
-          f"全知 λ* = {pc5['lambda_oracle']:.3f} 是已知当日全部用户时的静态最优，只作上界。\n")
+        w(f"**24 时段在线 Pacing（仿真）**：Policy Valid 作“前一日”，求静态阈值 λ0 = {pc5['lambda0_reference_day']:.3f} 与逐时段目标消耗曲线；"
+          f"Test 作当日，用户按配置中的早晚双峰流量与晚高峰更高的人群质量分到 24 个时段（P(h|i) ∝ w_h·exp({A5['quality_tilt']}·u_i·s_h)）。"
+          f"流量超预期的构造：{pc5['surge_mechanism']}（预测流量少 {pct(A5['traffic_surge'] - 1, 0)}，日预算 {pc5['budget_day']:,.1f}）。"
+          f"事后离线基准 = 看到当日全部候选后运行同一阈值法的可行解（λ = {pc5['lambda_hindsight']:.3f}），**不是理论最优**；当日预测净收益的对偶上界为 {pc5['net_upper_bound']:,.2f}。\n")
         lab5 = {"static": "静态 λ0", "odg": f"在线对偶梯度（η = {A5['odg_eta']}）", "pid": f"PID（Kp/Ki/Kd = {A5['pid']['kp']}/{A5['pid']['ki']}/{A5['pid']['kd']}）",
-                "oracle": "全知 λ*（上界）"}
-        w(table(["策略", "预算达成率", "预算耗尽时段", "耗尽后无预算的时段数", "实测增量访问（加权）[95% CI]", "相对全知上界", "实测净收益"],
-                [[lab5[k], pct(s5["attainment"], 1), "未耗尽" if s5["exhausted_hour"] is None else f"第 {s5['exhausted_hour']} 时", s5["hours_without_budget"],
-                  f"{intc(s5['incremental'])} [{intc(s5['incremental_ci_low'])}, {intc(s5['incremental_ci_high'])}]",
-                  pct(s5["predicted_value"] / st5["oracle"]["predicted_value"], 1), f"{s5['net_value']:,.1f}"] for k, s5 in st5.items()]))
+                "hindsight": "事后离线基准"}
+        hv, hn = st5["hindsight"]["predicted_value"], st5["hindsight"]["predicted_net"]
+        w(table(["策略", "预算达成率", "耗尽时段", "预测价值 Σv（/ 基准）", "预测净收益（/ 净收益上界）", "离线增量访问（加权）[95% CI]"],
+                [[lab5[k], pct(s5["attainment"], 1), "未耗尽" if s5["exhausted_hour"] is None else f"第 {s5['exhausted_hour']} 时",
+                  f"{s5['predicted_value']:,.1f}（{pct(s5['predicted_value'] / hv, 1)}）", f"{s5['predicted_net']:,.1f}（{pct(s5['predicted_net'] / pc5['net_upper_bound'], 1)}）",
+                  f"{intc(s5['incremental'])} [{intc(s5['incremental_ci_low'])}, {intc(s5['incremental_ci_high'])}]"] for k, s5 in st5.items()]))
         best_online = max(("odg", "pid"), key=lambda k: st5[k]["predicted_value"])
-        w(f"\n“相对全知上界”按预测价值 Σv 计算（实测增量受 Test 抽样噪声影响，置信区间见上表）。静态 λ0 按正常流量校准，流量多出 {pct(A5['traffic_surge'] - 1, 0)} 时"
-          + (f"在第 {st5['static']['exhausted_hour']} 时就花光预算，错过之后高质量的晚间流量；" if st5["static"]["exhausted_hour"] is not None else "没有耗尽预算；")
-          + f"在线策略按实际消耗动态抬高 λ，{lab5[best_online]}拿到上界的 {pct(st5[best_online]['predicted_value'] / st5['oracle']['predicted_value'], 1)}。"
-          "目标消耗曲线取参考日的历史花费占比而不是流量占比：后者没有计入日内人群质量差异，会让控制器在低质量的清晨降低 λ 多投、在高质量的晚高峰反而收紧。\n")
+        w(f"\n预测价值之比描述的是这一个仿真日的相对表现；净收益上界针对预测净收益，两者分列。离线增量是 Test 上的估计，有抽样误差，"
+          f"在线策略的离线增量偶尔高于事后基准也可能发生。本场景下{lab5[best_online]}的预测价值为基准的 {pct(st5[best_online]['predicted_value'] / hv, 1)}"
+          + (f"，静态 λ0 在第 {st5['static']['exhausted_hour']} 时花光预算。" if st5["static"]["exhausted_hour"] is not None else "。") + "\n")
         w(f"![pacing](../artifacts/{pre}online_pacing_simulation.png)\n")
+        SS = DP.get("stress")
+        if SS:
+            sm = pd_frame(SS["summary"])
+            w(f"**压力测试矩阵**（`pacing_trials.csv`，{len(SS['scenarios'])} 个场景 × {SS['reps']} 次，共 {intc(SS['total_runs'])} 次运行，超预算 {SS['budget_violations']} 次）："
+              f"从 Test 抽取 {intc(SS['pool_rows'])} 人的用户池，{SS['surge_mechanism']}；各算法共享同一轮到达流、成本与价值，控制器参数只用参考日确定。{SS['evaluation']}。\n")
+            rows = []
+            for scn in dict.fromkeys(r["scenario"] for r in SS["summary"]):
+                cells = [scn]
+                for stg in ("static", "odg", "pid"):
+                    r = next(x for x in SS["summary"] if x["scenario"] == scn and x["strategy"] == stg)
+                    cells.append("—" if r["value_ratio_mean"] is None else
+                                 f"{pct(r['value_ratio_mean'], 1)} [{pct(r['value_ratio_p5'], 1)}, {pct(r['value_ratio_p95'], 1)}]，耗尽 {pct(r['early_exhaustion_prob'], 0)}")
+                rows.append(cells)
+            w(table(["场景", "静态 λ0：价值 / 基准 均值 [P5, P95]，提前耗尽概率", "在线对偶梯度", "PID"], rows))
+            worst = min((r for r in SS["summary"] if r["strategy"] == "odg" and r["value_ratio_mean"] is not None), key=lambda r: r["value_ratio_mean"])
+            np_rows = [r for r in SS["summary"] if r["scenario"] == "no_positive_value"]
+            none_spent = bool(np_rows) and all(r["attainment_mean"] == 0 for r in np_rows)
+            w(f"\n{'所有轮次都没有超预算' if SS['budget_violations'] == 0 else '出现超预算'}"
+              + ("；无正收益场景下所有策略都不投放" if none_spent else "") + "。在线对偶梯度表现最差的场景是 `{worst['scenario']}`（均值 {pct(worst['value_ratio_mean'], 1)}）"
+              + ("——它跟踪的是参考日的消耗曲线，高质量流量换到别的时段时，控制器会按旧曲线把预算留给已经变差的时段，说明配速方案依赖历史曲线的代表性。" if "quality" in worst["scenario"] else "。")
+              + "\n")
+            w(f"![stress](../artifacts/{pre}pacing_stress.png)\n")
 
     # ------------------------------------------------------------ 6. A/B
     w("## 6. 线上灰度 A/B 与 CUPED（`06_online_ab_plan.py` → `ab_plan.json`）\n")
@@ -750,6 +780,13 @@ def build(mode: str) -> str:
                      "在只有 12 个匿名连续特征的数据上，GBDT 的分裂已能捕捉主要异质性，深度表征没有额外信息可挖；"
                      "DragonNet 的优势在于高维稀疏 ID / 序列特征的 Embedding、多处理臂共享表征与端到端联合训练，这些场景本数据无法检验。"
                      "另外 MPS 上的浮点运算不保证逐位可复现，重跑的 Valid Qini 可能有小幅波动。")
+    SS = (B.get("dual_and_pacing") or {}).get("stress")
+    if SS:
+        wq = [r for r in SS["summary"] if r["strategy"] == "odg" and r["value_ratio_mean"] is not None]
+        wq = min(wq, key=lambda r: r["value_ratio_mean"]) if wq else None
+        if wq and wq["value_ratio_mean"] < 0.9:
+            items.append(f"**在线对偶梯度在不利场景下明显退化**：压力测试 `{wq['scenario']}` 中它的预测价值只有事后基准的 {pct(wq['value_ratio_mean'], 1)}"
+                         f"（P5 {pct(wq['value_ratio_p5'], 1)}）。配速依赖参考日消耗曲线的代表性，上线前需要按日内质量变化更新目标曲线或加入实时质量估计。")
     if "dual_and_pacing" in B:
         items.append("**Pacing 结论来自仿真**：24 时段的流量曲线、人群质量倾斜与 25% 的流量超预期都是 `config.yaml` 中声明的构造，不是 Criteo 的真实到达时间；"
                      "它验证的是控制方法在“流量超预期 + 日内质量波动”下的相对表现，绝对收益数字不能外推到真实投放。")
@@ -822,10 +859,11 @@ def readme_block(mode: str) -> str:
     DP = B.get("dual_and_pacing")
     if DP:
         st = DP["online_pacing"]["strategies"]
-        L.append(f"- **百万级预算分配**：{intc(DP['static_dual']['n_users'])} 用户的拉格朗日对偶 {DP['static_dual']['seconds'] * 1000:.1f} ms 求解、预算贴合误差 {pct_small(DP['static_dual']['fit_error'])}；"
-                 f"流量超预期 {pct(DP['assumptions']['traffic_surge'] - 1, 0)} 的 24 时段仿真里，静态阈值"
-                 + (f"在第 {st['static']['exhausted_hour']} 时花光预算" if st["static"]["exhausted_hour"] is not None else "未耗尽预算")
-                 + f"，在线对偶梯度拿到全知上界的 {pct(st['odg']['predicted_value'] / st['oracle']['predicted_value'], 1)}（静态 {pct(st['static']['predicted_value'] / st['oracle']['predicted_value'], 1)}）。")
+        ce = DP["static_dual"]["certificate"]
+        L.append(f"- **百万级离散分配**：{intc(DP['static_dual']['n_users'])} 用户的对偶阈值分配函数耗时 {DP['static_dual']['seconds'] * 1000:.1f} ms（不含训练与预测），"
+                 f"可行解与对偶上界的相对差距 {pct_small(ce['rel_gap'])}；24 时段仿真中在线对偶梯度的预测价值为事后离线基准的 "
+                 f"{pct(st['odg']['predicted_value'] / st['hindsight']['predicted_value'], 1)}（静态 {pct(st['static']['predicted_value'] / st['hindsight']['predicted_value'], 1)}），"
+                 "这是特定仿真场景下的相对表现，理论最优性与真实投放收益需分别验证。")
     ex = exploratory_text(P)
     L.append(f"- **上线主结果**：{primary_text(P)}。" + (f"{ex}。" if ex else "") + "以上均为离线估计。")
     pre = "artifacts/" if mode == "full" else f"artifacts/{mode}/"

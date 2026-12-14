@@ -73,8 +73,8 @@ bash scripts/run_all.sh --full
 | `03_evaluation_and_bootstrap.py` | 校验冻结策略后读取 Test； Qini / AUUC（排序口径）与 e(X) 加权的 Uplift@K、10 分位表；500 次配对 Bootstrap + Holm；加权 Qini 稳健性；conversion 方差对比 | `evaluation_summary.json`、`model_comparison.csv`、`qini_auuc_curves_test.png`、`uplift_deciles_test.png`、`bootstrap_ci_forest.png` |
 | `04_segment_profiling.py` | 高 / 中 / 低 / 负增益分群（预测 vs e(X) 加权实测）、营销四类型、响应模型补贴浪费（Top-K 按比例分摊并列）、Policy Valid 上拟合的代理决策树 | `segment_profile.json`、`segment_uplift.png`、`segment_feature_heatmap.png` |
 | `05_budget_optimization.py` | e(X) 加权预算前沿（增量 / ROI / iCAC）、V×C 敏感性、Hillstrom 多臂 LP vs 贪心 vs 对偶、百万级拉格朗日对偶（含精确 LP 交叉验证）、24 时段在线 Pacing（静态 / 在线对偶梯度 / PID / 全知上界） | `budget_optimization.json`、`budget_frontier_criteo.png`、`online_pacing_simulation.png`、`lp_allocation_hillstrom.png`、`sensitivity_*.png` |
-| `07_policy_evaluation.py` | 同一对冻结策略上 DM / Hájek / DR（AIPW）并列，两种绝对增量口径对账；重叠性、加权前后 SMD、ESS、决策不一致人群、倾向模型（常数 / 逻辑回归 / LightGBM）× 裁剪敏感性、同一权重下的 ITT / 曝光一阶段 / Wald | `policy_evaluation.json`、`policy_value.csv`、`estimator_reconciliation.csv`、`propensity_sensitivity.csv`、`policy_value_estimators.png` |
 | `06_online_ab_plan.py` | 冻结预算下的主结果（e(X) 加权 Hájek，与 5.1 节交叉断言）、探索性预算扫描（单列，不替换主结果）、MDE 样本量与天数、CUPED（CUPAC）与 2000 次仿真、灰度门禁参数 | `ab_plan.json`、`ab_sample_size_cuped.png` |
+| `07_policy_evaluation.py` | 同一对冻结策略上 DM / Hájek / DR（AIPW）并列，两种绝对增量口径对账；重叠性、加权前后 SMD、ESS、决策不一致人群、倾向模型（常数 / 逻辑回归 / LightGBM）× 裁剪敏感性、同一权重下的 ITT / 曝光一阶段 / Wald | `policy_evaluation.json`、`policy_value.csv`、`estimator_reconciliation.csv`、`propensity_sensitivity.csv`、`policy_value_estimators.png` |
 
 ## 关键工程设计与方法取舍
 
@@ -86,7 +86,8 @@ bash scripts/run_all.sh --full
 - **并列得分**：所有分位 / Top-K 计算都把跨越切点的并列组按比例分摊（等价于随机打散的期望），结果与数据行序无关；按行序打破并列会在 IPW-TO 这类大面积并列的预测上“制造”虚假的 Sleeping Dogs（有专门单测）。
 - **Bootstrap 加速**：指标在预排序上用重抽样计数作权重，O(n) 完成一次重抽样，与按下标重抽样逐位一致（有单测）；全量 Test（约 280 万行）× 8 模型 × 500 次。
 - **DragonNet**：共享表征 + Q0/Q1/倾向三头 + 靶向正则；预处理只在 Train 拟合；MPS / CUDA / CPU 自动选择；`--models dragonnet` 增量训练前校验已存预测分与当前切分逐行对齐。PyTorch 取自 conda-forge，与 LightGBM 共用同一个 OpenMP 运行时（pip 版 torch 自带的 libomp 会与之冲突）。
-- **对偶与 Pacing**：二分 λ 后按 (v/c, 原始得分) 补齐边际并列组，280 万用户毫秒级求解、预算贴合误差 < 0.1%，并在子样本上与 HiGHS 精确 LP 交叉验证；在线配速的目标曲线取参考日的历史花费占比而非流量占比。Pacing 的流量 / 质量构造全部在 `config.yaml` 中声明，是方法层面的仿真。
+- **离散分配与最优性证书**：按 v/c 装满预算不保证净收益最优（两用户反例见 `tests/test_optimality.py`）。二分 λ 后按 (v/c, 原始得分) 补齐，放不下的用户跳过、后面更便宜的仍会考虑；再在阈值附近做只会变好的单点替换。每次分配都报告可行解下界、拉格朗日对偶上界 U(λ) = λB + Σmax(0, v − (1+λ)c) 与差距，并在子样本上用 HiGHS 混合整数规划求精确最优作基准；成本以整数最小货币单位计。
+- **Pacing 与压力测试**：在线配速的目标曲线取参考日的历史花费占比而非流量占比；对照基准是“事后离线可行解”而非理论最优。另做 12 个场景 × 30 次的压力矩阵（流量 ±、质量峰值移动、成本突增、预测噪声、空时段、并列、无正收益），所有轮次硬预算不破。流量 / 质量 / 成本构造全部在 `config.yaml` 中声明，是方法层面的仿真。
 - **因果森林**：全量下按 (T, Y) 分层子抽样 100 万行（约 12% 的训练集）训练，并在 25 万 / 50 万行上计时给出缩放曲线；conversion 消融不训练因果森林（`modes.*.secondary_cf`）。
 - **多臂 LP 用 Hillstrom**（真实三臂数据），成本与毛利率为 `config.yaml` 中的显式假设。
 - **响应模型**只在处理组上拟合 P(Y=1 | X, T=1)，模拟“按历史已触达用户转化率打分”的常见业务基线。
@@ -112,5 +113,6 @@ pytest -v
 | `test_prediction_alignment.py` | 调换两位 T / visit / conversion 相同的用户：旧的三列标签检查放行，row_id 与特征指纹检查拦截；标签按 row_id 合并 |
 | `test_policy_ties.py`、`test_report_consistency.py` | 并列分摊与行序无关、Hillstrom 参照臂只看验证集；主预算 30%、扫描最佳 10%、主效果为负时报告仍以 30% 为主 |
 | `test_dr_policy.py` | 方案中的微型手算例；自比为 0、交换变号、全投 − 全不投 = AIPW；仅倾向正确 / 仅结果正确 / 两者正确时平均偏差≈0 且覆盖率达标，两者都错时显著有偏；非法输入与无观测支持时拒绝估计；加权 SMD 与一阶段 |
+| `test_optimality.py` | 两用户反例（阈值法选 A、替换后得 B、MILP = 0.039）；40 个随机小问题上 可行解 ≤ 枚举最优 ≤ 对偶上界；零预算、无正收益、同成本最优、极端成本比、跳过补齐与逐个判断一致、非法输入 |
 | `test_budget_allocator.py` | LP 满足预算与单客约束且 ≥ 贪心、LP 严格优于贪心的反例、对偶与 LP 一致、只发正收益、IPW 策略价值无偏、加权前沿无偏、PAVA、样本量公式与 CUPED |
-| `test_pacing.py` | 对偶解预算贴合 < 0.1%（含大面积并列）、不劣于等成本排序、Pacing 预算硬约束永不突破、流量超预期时静态阈值提前耗尽而在线对偶 / PID 撑到晚高峰 |
+| `test_pacing.py` | 对偶解预算贴合 < 0.1%（含大面积并列）、不劣于等成本排序、Pacing 预算硬约束永不突破、流量超预期时静态阈值提前耗尽而在线对偶 / PID 撑到晚高峰；零预算、空时段、低流量、成本突增、全部并列、无正收益、目标曲线全零时不超预算且无 NaN |

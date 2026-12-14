@@ -9,10 +9,12 @@ C. Hillstrom 多臂线性规划：v_{i,a} = margin·τ̂_{i,a} - c_a，总预算
    与贪心、拉格朗日对偶、同预算随机投放（参照臂在 Policy Valid 上冻结）和同预算均匀随机投放对比；
    离线价值用 RCT 上的 IPW 无偏估计（相对“不发邮件”）。随机策略的预算只在期望意义上满足。
 D. Hillstrom LP 的 毛利率（客单价口径）× 邮件成本 二维敏感性热力图。
-E. Criteo 全量 Test（约 280 万用户）+ 三档差异化触达成本：拉格朗日对偶二分求 λ*（触达 ⇔ V·τ̂ - (1+λ)c > 0），
-   报告预算贴合误差、耗时，与“等成本排序”的净收益对比；子样本上与 HiGHS 精确 LP 交叉验证。
+E. Criteo 全量 Test（约 280 万用户）+ 三档差异化触达成本（整数最小货币单位）：拉格朗日对偶二分求 λ*，
+   报告可行解的净收益下界、对偶上界与差距（最优性证书）、局部替换修复、与“等成本排序”的对比；
+   子样本上给出 LP 松弛上界与 HiGHS 混合整数规划的精确最优作基准。
 F. 24 时段在线 Pacing 仿真：Policy Valid 作“前一日”校准静态 λ0 与目标消耗曲线，Test 作当日（流量比预测多 25%），
-   对比静态 λ0 / 在线对偶梯度 / PID / 全知 λ*（上界）的预算达成率、耗尽时段与实测增量。
+   对比静态 λ0 / 在线对偶梯度 / PID / 事后离线基准（静态可行解，非理论最优）的预算达成率、耗尽时段、预测价值、
+   预测净收益与离线增量；另做 12 个场景 × reps 次的压力测试矩阵（流量 ±、质量峰值移动、成本突增、预测噪声、空时段、并列、无正收益）。
 所有成本、客单价与仿真构造假设都来自 configs/config.yaml。
 """
 from __future__ import annotations
@@ -28,6 +30,7 @@ import numpy as np
 import pandas as pd
 
 from src.experiment.ab_design import weighted_group_diff
+from src.optimization.certificate import best_certificate, local_swap_improve, milp_optimum
 from src.optimization.pacing import (assign_hours, dual_threshold_allocation, equal_cost_ranking,
                                      reference_spend_profile, simulate_pacing)
 from src.optimization.budget_allocator import (apply_calibration, apply_calibration_smooth, bin_centers,
@@ -249,9 +252,9 @@ def lp_single_arm(values: np.ndarray, costs: np.ndarray, budget: float) -> tuple
     return float(-res.fun), tm.seconds
 
 
-def run_dual_and_pacing(ctx, pt: pd.DataFrame, pv: pd.DataFrame, champ: str, e_te: np.ndarray, D: dict) -> tuple[dict, dict]:
+def run_dual_and_pacing(ctx, pt: pd.DataFrame, pv: pd.DataFrame, champ: str, e_te: np.ndarray, D: dict) -> tuple[dict, dict, dict]:
     P, tgt = ctx.cfg["pacing"], ctx.cfg["target"]
-    V = float(P["value_per_visit"])
+    V, unit = float(P["value_per_visit"]), float(P["cost_unit"])
     y, t = pt[tgt].to_numpy().astype(float), pt["treatment"].to_numpy().astype(float)
     # 校准（02b 在 Policy Valid 上冻结）：分箱 + PAVA 的加权实测 uplift，分段线性插值得到细粒度价值；成本档切点同样冻结
     cal = D["calibration"]
@@ -260,59 +263,195 @@ def run_dual_and_pacing(ctx, pt: pd.DataFrame, pv: pd.DataFrame, champ: str, e_t
     v_va = V * apply_calibration_smooth(pv[champ].to_numpy(), centers, vals)
     tq = np.asarray(D["cost_tier_cuts_response_score"])
     tiers = np.asarray(P["cost_tiers"], dtype=float)
-    c_te = tiers[np.searchsorted(tq, pt["response"].to_numpy(), side="right")]
-    c_va = tiers[np.searchsorted(tq, pv["response"].to_numpy(), side="right")]
+    # 成本按整数最小货币单位计：c_u、B_u 为整数，支出求和精确；价值同比例换算，报告时再换回货币单位
+    tiers_u = np.rint(tiers / unit)
+    c_te_u = tiers_u[np.searchsorted(tq, pt["response"].to_numpy(), side="right")]
+    c_va_u = tiers_u[np.searchsorted(tq, pv["response"].to_numpy(), side="right")]
+    v_te_u, v_va_u = v_te / unit, v_va / unit
+    c_te, c_va = c_te_u * unit, c_va_u * unit
     frac = float(P["budget_frac"])
+    score = pt[champ].to_numpy()
 
-    # E. 静态对偶（全量 Test）vs 等成本排序，及子样本 LP 交叉验证
-    B = frac * c_te.sum()
-    d = dual_threshold_allocation(v_te, c_te, B, tiebreak=pt[champ].to_numpy())
+    # E. 静态对偶（全量 Test）+ 最优性证书 + 局部替换修复；等成本排序对照；子样本上的 LP 松弛与 MILP 精确最优
+    B_u = float(np.floor(frac * c_te_u.sum()))
+    B = B_u * unit
+    d = dual_threshold_allocation(v_te_u, c_te_u, B_u, tiebreak=score)
+    with Timer() as tc:
+        cert = best_certificate(v_te_u, c_te_u, d.x, B_u, [d.lam, d.lam_lo])
+    sw = local_swap_improve(v_te_u, c_te_u, d.x, B_u)
+    cert_sw = best_certificate(v_te_u, c_te_u, sw.x, B_u, [d.lam, d.lam_lo])
     eq = equal_cost_ranking(v_te, c_te, B)
     n_lp = min(int(P["lp_check_rows"]), len(v_te))
     sub = np.random.default_rng(ctx.seed).choice(len(v_te), n_lp, replace=False)
-    b_sub = frac * c_te[sub].sum()
-    lp_obj, lp_sec = lp_single_arm(v_te[sub], c_te[sub], b_sub)
-    d_sub = dual_threshold_allocation(v_te[sub], c_te[sub], b_sub, tiebreak=pt[champ].to_numpy()[sub])
-    static = {"n_users": len(v_te), "budget": B, "lambda": d.lam, "iterations": d.iterations,
-              "seconds": round(d.seconds, 4), "spend": d.spend, "fit_error": d.fit_error,
+    b_sub = float(np.floor(frac * c_te_u[sub].sum()))
+    lp_obj, lp_sec = lp_single_arm(v_te_u[sub], c_te_u[sub], b_sub)
+    d_sub = dual_threshold_allocation(v_te_u[sub], c_te_u[sub], b_sub, tiebreak=score[sub])
+    n_mip = min(int(P["milp_check_rows"]), len(v_te))
+    sub2 = np.random.default_rng(ctx.seed + 1).choice(len(v_te), n_mip, replace=False)
+    b2 = float(np.floor(frac * c_te_u[sub2].sum()))
+    d2 = dual_threshold_allocation(v_te_u[sub2], c_te_u[sub2], b2, tiebreak=score[sub2])
+    sw2 = local_swap_improve(v_te_u[sub2], c_te_u[sub2], d2.x, b2)
+    mip = milp_optimum(v_te_u[sub2], c_te_u[sub2], b2)
+    c2 = best_certificate(v_te_u[sub2], c_te_u[sub2], d2.x, b2, [d2.lam, d2.lam_lo])
+    money = lambda z: float(z) * unit                     # noqa: E731
+    static = {"n_users": len(v_te), "budget": B, "cost_unit": unit, "lambda": d.lam, "lambda_lo": d.lam_lo, "iterations": d.iterations,
+              "seconds": round(d.seconds, 4), "spend": d.spend * unit, "fit_error": d.fit_error, "fill_passes": d.fill_passes,
               "cost_tiers": tiers.tolist(), "tier_cuts_response_score": tq.tolist(),
-              "dual": {"predicted_net": float((d.x * (v_te - c_te)).sum()), **realized(y, t, d.x, e_te, c_te, V)},
-              "equal_cost_ranking": {"predicted_net": float((eq * (v_te - c_te)).sum()), **realized(y, t, eq, e_te, c_te, V)},
-              "lp_check": {"n_users": n_lp, "lp_objective": lp_obj, "lp_seconds": round(lp_sec, 3),
-                           "dual_objective": float((d_sub.x * (v_te[sub] - c_te[sub])).sum()),
-                           "dual_seconds": round(d_sub.seconds, 4),
-                           "max_single_user_value": float((v_te[sub] - c_te[sub]).max())}}
+              "timing_note": "只计分配函数本身（二分 + 补齐），不含训练、预测与数据加载",
+              "certificate": {"lower_net": money(cert["lower"]), "upper_net": money(cert["upper"]), "abs_gap": money(cert["abs_gap"]),
+                              "rel_gap": cert["rel_gap"], "lambda_used": cert["lambda"], "seconds": round(tc.seconds, 4),
+                              "remaining_budget": money(cert["remaining_budget"])},
+              "local_swap": {"rounds": sw.rounds, "gain_net": money(sw.gain), "seconds": round(sw.seconds, 3),
+                             "lower_net": money(cert_sw["lower"]), "rel_gap": cert_sw["rel_gap"]},
+              "dual": {"predicted_value": float((d.x * v_te).sum()), "predicted_net": float((d.x * (v_te - c_te)).sum()),
+                       **realized(y, t, d.x, e_te, c_te, V)},
+              "dual_swap": {"predicted_value": float((sw.x * v_te).sum()), "predicted_net": float((sw.x * (v_te - c_te)).sum()),
+                            **realized(y, t, sw.x, e_te, c_te, V)},
+              "equal_cost_ranking": {"predicted_value": float((eq * v_te).sum()), "predicted_net": float((eq * (v_te - c_te)).sum()),
+                                     **realized(y, t, eq, e_te, c_te, V)},
+              "lp_check": {"n_users": n_lp, "lp_relaxation": money(lp_obj), "lp_seconds": round(lp_sec, 3),
+                           "dual_objective": money((d_sub.x * (v_te_u[sub] - c_te_u[sub])).sum()), "dual_seconds": round(d_sub.seconds, 4),
+                           "note": "linprog 允许分数分配，只给出 LP 松弛上界"},
+              "milp_check": {"n_users": n_mip, "milp_objective": money(mip["objective"]), "milp_status": mip["status"],
+                             "milp_seconds": round(mip["seconds"], 2), "dual_lower": money(c2["lower"]),
+                             "dual_swap_lower": money(sw2.x @ (v_te_u[sub2] - c_te_u[sub2])), "dual_upper": money(c2["upper"]),
+                             "dual_gap_to_milp": money(mip["objective"] - c2["lower"]),
+                             "bounds_hold": bool(c2["lower"] <= mip["objective"] + 1e-6 <= c2["upper"] + 2e-6)}}
+    if not static["milp_check"]["bounds_hold"]:
+        raise AssertionError("MILP 最优值不在 [可行解, 对偶上界] 之间")
 
-    # F. 24 时段在线 Pacing：Valid 为“前一日”（校准静态 λ0 与目标消耗曲线），Test 为当日（流量比预测多 surge 倍）
+    # F. 24 时段在线 Pacing：Policy Valid 为“前一日”（校准静态 λ0 与目标消耗曲线），Test 为当日（流量比预测多 surge 倍）
     w, q = np.asarray(P["traffic_weights"], float), np.asarray(P["quality_profile"], float)
     h_va = assign_hours(v_va, w, q, float(P["quality_tilt"]), int(P["seed_reference_day"]))
     h_te = assign_hours(v_te, w, q, float(P["quality_tilt"]), int(P["seed_test_day"]))
-    lam0 = dual_threshold_allocation(v_va, c_va, frac * c_va.sum()).lam
+    lam0 = dual_threshold_allocation(v_va_u, c_va_u, float(np.floor(frac * c_va_u.sum()))).lam
     profile = reference_spend_profile(v_va, c_va, h_va, lam0, len(w))
-    B_day = frac * c_te.sum() / float(P["traffic_surge"])
+    B_day_u = float(np.floor(frac * c_te_u.sum() / float(P["traffic_surge"])))
+    B_day = B_day_u * unit
     pid = P["pid"]
-    runs = {s: simulate_pacing(v_te, c_te, h_te, B_day, profile, s, lam0, ctx.seed, eta=float(P["odg_eta"]),
+    runs = {s: simulate_pacing(v_te_u, c_te_u, h_te, B_day_u, profile, s, lam0, ctx.seed, eta=float(P["odg_eta"]),
                                kp=float(pid["kp"]), ki=float(pid["ki"]), kd=float(pid["kd"])) for s in ("static", "odg", "pid")}
-    orc = dual_threshold_allocation(v_te, c_te, B_day, tiebreak=pt[champ].to_numpy())
-    pacing = {"budget_day": B_day, "lambda0_reference_day": lam0, "lambda_oracle": orc.lam,
+    hs = dual_threshold_allocation(v_te_u, c_te_u, B_day_u, tiebreak=score)
+    ub_day = money(best_certificate(v_te_u, c_te_u, hs.x, B_day_u, [hs.lam, hs.lam_lo])["upper"])
+    pacing = {"budget_day": B_day, "lambda0_reference_day": lam0, "lambda_hindsight": hs.lam, "net_upper_bound": ub_day,
+              "surge_mechanism": "预算按预测流量制定（= 当日成本总额 / traffic_surge），当日用户集合不变——即以“相对缩小预算”模拟流量超预期",
               "target_profile": profile.tolist(), "strategies": {}}
-    for s, r in runs.items():
-        ex = r.exhausted_hour
-        pacing["strategies"][s] = {"attainment": r.spend / B_day, "exhausted_hour": ex,
+    for s, r in list(runs.items()) + [("hindsight", None)]:
+        if r is None:
+            x, ex, lam_path = hs.x, None, [hs.lam] * len(w)
+            spend_h = np.bincount(h_te[hs.x > 0], weights=c_te_u[hs.x > 0], minlength=len(w))
+        else:
+            x, ex, lam_path, spend_h = r.x, r.exhausted_hour, r.lam_path.tolist(), r.spend_by_hour
+        pacing["strategies"][s] = {"attainment": float(spend_h.sum()) / B_day_u, "exhausted_hour": ex,
                                    "hours_without_budget": (len(w) - 1 - ex) if ex is not None else 0,
-                                   "predicted_value": float((r.x * v_te).sum()), "lambda_path": r.lam_path.tolist(),
-                                   "cum_spend_share": (np.cumsum(r.spend_by_hour) / B_day).tolist(),
-                                   **realized(y, t, r.x, e_te, c_te, V)}
-    orc_spend_h = np.bincount(h_te[orc.x > 0], weights=c_te[orc.x > 0], minlength=len(w))
-    pacing["strategies"]["oracle"] = {"attainment": orc.spend / B_day, "exhausted_hour": None, "hours_without_budget": 0,
-                                      "predicted_value": float((orc.x * v_te).sum()), "lambda_path": [orc.lam] * len(w),
-                                      "cum_spend_share": (np.cumsum(orc_spend_h) / B_day).tolist(),
-                                      **realized(y, t, orc.x, e_te, c_te, V)}
-    return static, pacing
+                                   "predicted_value": float((x * v_te).sum()), "predicted_net": float((x * (v_te - c_te)).sum()),
+                                   "lambda_path": lam_path, "cum_spend_share": (np.cumsum(spend_h) / B_day_u).tolist(),
+                                   **realized(y, t, x, e_te, c_te, V)}
+    stress = run_pacing_stress(ctx, v_te, c_te_u, h_va, v_va_u, c_va_u, lam0, profile)
+    return static, pacing, stress
+
+
+def run_pacing_stress(ctx, v_te: np.ndarray, c_te_u: np.ndarray, h_va, v_va_u, c_va_u, lam0: float, profile: np.ndarray) -> dict:
+    """压力测试矩阵：从 Test 用户池有放回抽样生成到达流（真实扩充 / 缩减人数），每个场景重复 reps 次；
+    静态 / ODG / PID / 事后离线基准共享同一轮到达流、成本与价值，控制器参数只用参考日确定。只评价预测价值与预算行为。"""
+    P = ctx.cfg["pacing"]
+    S, unit = P["stress"], float(P["cost_unit"])
+    w0, q0 = np.asarray(P["traffic_weights"], float), np.asarray(P["quality_profile"], float)
+    rng0 = np.random.default_rng(ctx.seed + 7)
+    pool = rng0.choice(len(v_te), min(int(S["pool_rows"]), len(v_te)), replace=False)
+    vp, cp = v_te[pool] / unit, c_te_u[pool]
+    sd_v = float(vp.std())
+    frac, early = float(P["budget_frac"]), int(S["early_exhaust_hour"])
+    B_u = float(np.floor(frac * cp.sum()))                  # 预算按“正常流量”的预期制定
+    scen = {"normal": {}} | {f"traffic_{k}": {"level": float(v)} for k, v in S["traffic_levels"].items()}
+    scen |= {"quality_peak_morning": {"q": np.roll(q0, 9 - int(np.argmax(q0)))},
+             "cost_surge_evening": {"cost_surge": S["cost_surge"]},
+             **{f"score_noise_{k}": {"noise": float(k)} for k in S["score_noise_sd"]},
+             "empty_night_hours": {"empty": S["empty_hours"]}, "all_tied_values": {"tied": True},
+             "no_positive_value": {"no_positive": True}}
+    pid = P["pid"]
+    rows = []
+    for name, sc in scen.items():
+        for rep in range(int(S["reps"])):
+            rng = np.random.default_rng([ctx.seed, rep, len(rows)])
+            n_arr = int(round(len(pool) * sc.get("level", 1.0)))
+            idx = rng.choice(len(pool), n_arr, replace=True)
+            v, c = vp[idx].copy(), cp[idx].copy()
+            w = w0.copy()
+            if "empty" in sc:
+                w[sc["empty"]] = 0.0
+            h = assign_hours(v, w, sc.get("q", q0), float(P["quality_tilt"]), int(rng.integers(1 << 31)))
+            if "cost_surge" in sc:
+                m = np.isin(h, sc["cost_surge"]["hours"])
+                c[m] = np.rint(c[m] * float(sc["cost_surge"]["multiplier"]))
+            if sc.get("tied"):
+                v = np.full(n_arr, 1.5 * float(cp.max()))
+            if sc.get("no_positive"):
+                v = 0.5 * c
+            seen = v + rng.normal(0, sc["noise"] * sd_v, n_arr) if "noise" in sc else v
+            hs = dual_threshold_allocation(seen, c, B_u)
+            ub = best_certificate(v, c, hs.x, B_u, [hs.lam, hs.lam_lo])["upper"] if "noise" not in sc else np.nan
+            base = {"scenario": name, "rep": rep, "n_arrivals": n_arr, "budget": B_u * unit}
+            res = {"hindsight": (hs.x, None, hs.spend)}
+            for s in ("static", "odg", "pid"):
+                r = simulate_pacing(seen, c, h, B_u, profile, s, lam0, int(rng.integers(1 << 31)), eta=float(P["odg_eta"]),
+                                    kp=float(pid["kp"]), ki=float(pid["ki"]), kd=float(pid["kd"]))
+                res[s] = (r.x, r.exhausted_hour, r.spend)
+            hv = float((hs.x * v).sum())
+            for s, (x, ex, sp) in res.items():
+                val, net = float((x * v).sum()), float((x * (v - c)).sum())
+                rows.append(base | {"strategy": s, "spend": sp * unit, "attainment": sp / B_u if B_u > 0 else 0.0,
+                                    "budget_violation": bool(sp > B_u + 1e-6), "exhausted_hour": ex,
+                                    "early_exhaustion": bool(ex is not None and ex < early),
+                                    "predicted_value": val * unit, "predicted_net": net * unit,
+                                    "value_ratio_vs_hindsight": val / hv if hv > 0 else np.nan,
+                                    "net_over_upper_bound": net / ub if ub and np.isfinite(ub) and ub > 0 else np.nan})
+    trials = pd.DataFrame(rows)
+    trials.to_csv(ctx.artifacts / "pacing_trials.csv", index=False)
+    summ = []
+    for (name, s), g in trials.groupby(["scenario", "strategy"], sort=False):
+        r = g["value_ratio_vs_hindsight"].dropna()
+        st = trials[(trials["scenario"] == name) & (trials["strategy"] == "static")].set_index("rep")["predicted_value"]
+        diff = (g.set_index("rep")["predicted_value"] - st).dropna()
+        se = float(diff.std(ddof=1) / np.sqrt(len(diff))) if len(diff) > 1 else np.nan
+        summ.append({"scenario": name, "strategy": s, "reps": len(g),
+                     "value_ratio_mean": float(r.mean()) if len(r) else None, "value_ratio_median": float(r.median()) if len(r) else None,
+                     "value_ratio_p5": float(r.quantile(0.05)) if len(r) else None, "value_ratio_p95": float(r.quantile(0.95)) if len(r) else None,
+                     "early_exhaustion_prob": float(g["early_exhaustion"].mean()), "budget_violations": int(g["budget_violation"].sum()),
+                     "attainment_mean": float(g["attainment"].mean()),
+                     "net_over_upper_mean": float(g["net_over_upper_bound"].mean()) if g["net_over_upper_bound"].notna().any() else None,
+                     "value_diff_vs_static_mean": float(diff.mean()), "value_diff_vs_static_ci": [float(diff.mean() - 1.96 * se), float(diff.mean() + 1.96 * se)] if np.isfinite(se) else None})
+    if trials["budget_violation"].any():
+        raise AssertionError("压力测试中出现超预算")
+    plot_stress(pd.DataFrame(summ), ctx.artifacts / "pacing_stress.png")
+    return {"reps": int(S["reps"]), "pool_rows": len(pool), "budget": B_u * unit, "scenarios": {k: {kk: (vv.tolist() if isinstance(vv, np.ndarray) else vv) for kk, vv in v.items()} for k, v in scen.items()},
+            "surge_mechanism": "按有放回抽样真实扩充 / 缩减当日到达人数，预算按正常流量的预期制定",
+            "evaluation": "预测价值 Σv·x（v 为校准后的预测增量价值；噪声场景下控制器看到带噪价值、评价用无噪价值），不含实测增量",
+            "summary": summ, "total_runs": len(trials), "budget_violations": int(trials["budget_violation"].sum())}
+
+
+def plot_stress(summ: pd.DataFrame, path: Path) -> None:
+    order = list(dict.fromkeys(summ["scenario"]))
+    fig, ax = plt.subplots(figsize=(13, 4.6))
+    cols = {"static": "#9c9c9c", "odg": "#257de0", "pid": "#f47230"}
+    for k, s in enumerate(("static", "odg", "pid")):
+        d = summ[summ["strategy"] == s].set_index("scenario").reindex(order)
+        x = np.arange(len(order)) + (k - 1) * 0.22
+        m = d["value_ratio_mean"].astype(float).to_numpy()
+        lo, hi = d["value_ratio_p5"].astype(float).to_numpy(), d["value_ratio_p95"].astype(float).to_numpy()
+        ax.errorbar(x, m * 100, yerr=[(m - lo) * 100, (hi - m) * 100], fmt="o", color=cols[s], capsize=3, ms=4,
+                    label={"static": "Static λ0", "odg": "Online dual gradient", "pid": "PID"}[s])
+    ax.axhline(100, color=MUTED, lw=0.8, ls="--")
+    ax.set_xticks(range(len(order)), [o.replace("_", "\n") for o in order], fontsize=7.5)
+    ax.set(title="Pacing stress tests: predicted value vs hindsight offline baseline (mean, P5–P95 over reps)",
+           ylabel="% of hindsight baseline")
+    ax.legend(loc="lower left", fontsize=8)
+    ax.grid(axis="x", visible=False)
+    save(fig, path)
 
 
 PACING_STYLE = {"static": ("#9c9c9c", "--", "Static λ0 (reference day)"), "odg": ("#257de0", "-", "Online dual gradient"),
-                "pid": ("#f47230", "-", "PID pacing"), "oracle": ("#00b894", ":", "Hindsight oracle λ*")}
+                "pid": ("#f47230", "-", "PID pacing"), "hindsight": ("#00b894", ":", "Hindsight offline baseline")}
 
 
 def plot_pacing(pacing: dict, path: Path) -> None:
@@ -322,9 +461,9 @@ def plot_pacing(pacing: dict, path: Path) -> None:
     for s, (c, ls, lab) in PACING_STYLE.items():
         st = pacing["strategies"][s]
         axes[0].plot(hrs, st["cum_spend_share"], color=c, ls=ls, label=lab)
-        if s != "oracle":
+        if s != "hindsight":
             axes[1].plot(hrs, st["lambda_path"], color=c, ls=ls, marker="o", ms=3, label=lab)
-    axes[1].axhline(pacing["lambda_oracle"], color=PACING_STYLE["oracle"][0], ls=":", lw=2, label="Hindsight oracle λ*")
+    axes[1].axhline(pacing["lambda_hindsight"], color=PACING_STYLE["hindsight"][0], ls=":", lw=2, label="Hindsight λ")
     axes[0].axhline(1.0, color="#ec4647", lw=1, ls="--")
     axes[0].set(title="Cumulative spend / daily budget", xlabel="Hour of day", ylabel="Share of budget spent", ylim=(0, 1.08))
     axes[0].legend(loc="upper left", fontsize=8)
@@ -341,8 +480,8 @@ def plot_pacing(pacing: dict, path: Path) -> None:
         ex = pacing["strategies"][s]["exhausted_hour"]
         axes[2].text(xi, 0, f"budget out\n@ hour {ex}" if ex is not None and ex < len(hrs) - 1 else "", ha="center", va="bottom",
                      fontsize=7.5, color="white")
-    axes[2].set_xticks(x, ["Static λ0", "Online dual", "PID", "Oracle λ*"])
-    axes[2].set(title="Incremental visits (e(X)-weighted, 95% CI)", ylabel="Incremental visits")
+    axes[2].set_xticks(x, ["Static λ0", "Online dual", "PID", "Hindsight"])
+    axes[2].set(title="Offline incremental visits (e(X)-weighted, 95% CI)", ylabel="Incremental visits")
     axes[2].grid(axis="x", visible=False)
     save(fig, path)
 
@@ -372,7 +511,7 @@ def main() -> None:
                                .to_dict(orient="records") for p in order}
         plot_frontier(fr, order, ctx.artifacts / "budget_frontier_criteo.png", Bc["value_per_visit"], Bc["cost_per_user"])
         with Timer() as tm_pace:
-            dual_static, pacing = run_dual_and_pacing(ctx, pt, pv, champ, e_te, D)
+            dual_static, pacing, stress = run_dual_and_pacing(ctx, pt, pv, champ, e_te, D)
         plot_pacing(pacing, ctx.artifacts / "online_pacing_simulation.png")
 
         cuts, vals = np.asarray(D["calibration"]["bin_cuts"]), np.asarray(D["calibration"]["values"])
@@ -405,7 +544,8 @@ def main() -> None:
             "sensitivity_gain_nonnegative_share": float((sens["gain_vs_best_blanket_per_1k"] >= -1e-9).mean())},
             "hillstrom_lp": lp_sum | {"table": lp_tab.to_dict(orient="records"), "sensitivity": lp_sens.to_dict(orient="records")},
             "dual_and_pacing": {"assumptions": {k: v for k, v in cfg["pacing"].items()},
-                                "static_dual": dual_static, "online_pacing": pacing, "seconds": round(tm_pace.seconds, 2)}}
+                                "static_dual": dual_static, "online_pacing": pacing, "stress": stress,
+                                "seconds": round(tm_pace.seconds, 2)}}
         result["criteo"]["frontier_unweighted"] = frontier_unweighted
         ctx.save(result, "budget_optimization.json")
         info.update({"champion": champ})

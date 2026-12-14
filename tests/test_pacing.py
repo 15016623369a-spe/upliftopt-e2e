@@ -89,3 +89,34 @@ def test_assign_hours_follows_traffic_weights():
     h = assign_hours(q, w, np.zeros(24), tilt=0.0, seed=1)
     share_late = (h >= 12).mean()
     assert share_late == pytest.approx(0.75, abs=0.01)
+
+
+def _day(n=60000, seed=9):
+    v, c = _users(n, seed)
+    return v, c, assign_hours(v / c, np.ones(24), np.zeros(24), tilt=0.0, seed=seed)
+
+
+@pytest.mark.parametrize("strategy", ["static", "odg", "pid"])
+def test_pacing_edge_cases_never_violate_budget(strategy):
+    v, c, h = _day()
+    prof = np.full(24, 1 / 24)
+    cases = {"zero_budget": (v, c, h, 0.0, prof),
+             "empty_hours": (v, c, np.where(h < 6, 6, h), 0.1 * c.sum(), prof),          # 0–5 时无流量
+             "low_traffic": (v[: len(v) // 3], c[: len(c) // 3], h[: len(h) // 3], 0.1 * c.sum(), prof),
+             "cost_surge": (v, np.where(h >= 18, 1.3 * c, c), h, 0.1 * c.sum(), prof),
+             "all_tied": (np.full(len(v), 0.05), c, h, 0.1 * c.sum(), prof),
+             "no_positive": (0.5 * c, c, h, 0.1 * c.sum(), prof),
+             "zero_profile": (v, c, h, 0.1 * c.sum(), np.zeros(24)),
+             "trailing_zero_profile": (v, c, h, 0.1 * c.sum(), np.r_[np.full(12, 1 / 12), np.zeros(12)])}
+    for name, (vv, cc, hh, b, pr) in cases.items():
+        r = simulate_pacing(vv, cc, hh, b, pr, strategy, lam0=0.5, seed=1)
+        assert r.spend <= b + 1e-9, name
+        assert np.isfinite(r.lam_path).all() and np.isfinite(r.spend_by_hour).all(), name
+        if name == "no_positive" or name == "zero_budget":
+            assert r.x.sum() == 0, name
+
+
+def test_reference_profile_falls_back_to_uniform():
+    v, c, h = _day()
+    prof = reference_spend_profile(0.5 * c, c, h, lam=0.0)                       # 没有任何正收益用户
+    assert np.allclose(prof, 1 / 24)

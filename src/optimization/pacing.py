@@ -10,7 +10,10 @@
     静态 λ0：参考日上离线求出的对偶阈值，整天不变；
     在线对偶梯度（ODG）：λ_{h+1} = max(0, λ_h + η·(spend_h - target_h)/target_h)，target_h = 剩余预算 × p_h / Σ_{k≥h} p_k；
     PID：e_h = (累计支出 - B·Σ_{k≤h} p_k)/B，λ_{h+1} = max(0, λ0 + Kp·e_h + Ki·Σe + Kd·(e_h - e_{h-1}))；
-    全知 λ*：已知当日全部用户时的静态对偶解（仿真上界，现实不可得）。
+    事后离线基准：看到当日全部候选后运行同一个静态对偶阈值法得到的可行解（不是理论最优；
+    净收益最优性由 src/optimization/certificate.py 的对偶上界另行证明）。
+
+补齐语义（V2）：按优先顺序逐个考虑候选，放不下的用户跳过、后面更便宜的用户仍会被考虑（旧版遇到第一个放不下的就停）。
 """
 from __future__ import annotations
 
@@ -29,11 +32,40 @@ class DualResult:
     budget: float
     iterations: int
     seconds: float
+    lam_lo: float = 0.0                     # 二分区间下端（spend(λ_lo) > B）；U(λ) 的最小值在 [λ_lo, λ] 内
+    fill_passes: int = 0
 
     @property
     def fit_error(self) -> float:
         """预算贴合误差 (B - 支出)/B。"""
         return (self.budget - self.spend) / self.budget if self.budget > 0 else 0.0
+
+
+def fill_in_order(order: np.ndarray, costs: np.ndarray, remaining: float, max_passes: int = 64) -> tuple[np.ndarray, float, int]:
+    """按 order 的优先顺序逐个装入：放不下的跳过，后面更便宜的仍可装入（等价于逐个判断，向量化实现）。
+    每一轮取能连续装下的最长前缀，再剔除装不下的候选；成本只有少数几档时只需几轮。返回 (选中下标, 剩余预算, 轮数)。"""
+    c = np.asarray(costs, dtype=np.float64)
+    cand = np.asarray(order)
+    tol = 1e-12 * max(1.0, abs(remaining))
+    taken, passes = [], 0
+    while cand.size and remaining > tol and passes < max_passes:
+        cand = cand[c[cand] <= remaining + tol]
+        if not cand.size:
+            break
+        k = int(np.searchsorted(np.cumsum(c[cand]), remaining + tol, side="right"))
+        taken.append(cand[:k])
+        remaining -= float(c[cand[:k]].sum())
+        cand = cand[k:]
+        passes += 1
+    if cand.size and passes >= max_passes:                 # 成本连续分布的极端情形：退回逐个判断
+        rest = []
+        for i in cand:
+            if c[i] <= remaining + tol:
+                rest.append(i)
+                remaining -= c[i]
+        taken.append(np.asarray(rest, dtype=np.int64))
+    sel = np.concatenate(taken) if taken else np.empty(0, dtype=np.int64)
+    return sel.astype(np.int64), remaining, passes
 
 
 def dual_threshold_allocation(values: np.ndarray, costs: np.ndarray, budget: float, rel_tol: float = 1e-10,
@@ -55,6 +87,7 @@ def dual_threshold_allocation(values: np.ndarray, costs: np.ndarray, budget: flo
         return float(c[ratio > 1 + lam].sum())
 
     it = 0
+    lo = 0.0
     if spend(0.0) <= budget:
         lam = 0.0
     else:
@@ -70,11 +103,13 @@ def dual_threshold_allocation(values: np.ndarray, costs: np.ndarray, budget: flo
     x = (ratio > 1 + lam).astype(np.float64)
     rem = budget - float((c * x).sum())
     cand = np.flatnonzero((x == 0) & (ratio > 1))
+    passes = 0
     if cand.size and rem > 0:
         tb = np.zeros(len(v)) if tiebreak is None else np.asarray(tiebreak, dtype=np.float64)
         order = cand[np.lexsort((-tb[cand], -ratio[cand]))]
-        x[order[np.cumsum(c[order]) <= rem]] = 1.0
-    return DualResult(x, lam, float((c * x).sum()), float(budget), it, time.perf_counter() - t0)
+        sel, _, passes = fill_in_order(order, c, rem)
+        x[sel] = 1.0
+    return DualResult(x, lam, float((c * x).sum()), float(budget), it, time.perf_counter() - t0, lam_lo=lo, fill_passes=passes)
 
 
 def equal_cost_ranking(values: np.ndarray, costs: np.ndarray, budget: float) -> np.ndarray:
@@ -140,18 +175,24 @@ def reference_spend_profile(values: np.ndarray, costs: np.ndarray, hours: np.nda
     c = np.asarray(costs, dtype=np.float64)
     sel = v > (1 + lam) * c
     spend = np.bincount(hours[sel], weights=c[sel], minlength=n_hours)
+    if not spend.sum() > 0:                                  # 参考日没有任何正收益花费：回退为均匀曲线
+        return np.full(n_hours, 1.0 / n_hours)
     return spend / spend.sum()
 
 
 def simulate_pacing(values: np.ndarray, costs: np.ndarray, hours: np.ndarray, budget: float,
                     target_profile: np.ndarray, strategy: str, lam0: float, seed: int,
                     eta: float = 0.5, kp: float = 2.0, ki: float = 0.5, kd: float = 0.5) -> PacingResult:
-    """逐时段决策；时段内按随机到达顺序处理，预算耗尽即停（硬约束）。target_profile 为目标消耗曲线。"""
+    """逐时段决策；时段内按随机到达顺序逐个处理，放不下的用户跳过（硬约束，永不超预算）。
+    target_profile 为目标消耗曲线；全零或非有限时回退为均匀曲线。某时段之后目标全为 0 时，剩余预算不再按曲线约束。"""
     rng = np.random.default_rng(seed)
     v = np.asarray(values, dtype=np.float64)
     c = np.asarray(costs, dtype=np.float64)
     H = len(target_profile)
-    fw = np.asarray(target_profile, dtype=np.float64) / np.sum(target_profile)
+    fw = np.asarray(target_profile, dtype=np.float64)
+    if not (np.isfinite(fw).all() and fw.sum() > 0 and (fw >= 0).all()):
+        fw = np.ones(H)
+    fw = fw / fw.sum()
     x = np.zeros(len(v))
     spend_h = np.zeros(H)
     lam_path = np.zeros(H)
@@ -159,9 +200,7 @@ def simulate_pacing(values: np.ndarray, costs: np.ndarray, hours: np.ndarray, bu
     for h in range(H):
         lam_path[h] = lam
         idx = rng.permutation(np.flatnonzero(hours == h))
-        take = idx[v[idx] > (1 + lam) * c[idx]]
-        cum = np.cumsum(c[take])
-        take = take[cum <= remaining]
+        take, _, _ = fill_in_order(idx[v[idx] > (1 + lam) * c[idx]], c, max(remaining, 0.0))
         x[take] = 1.0
         spend_h[h] = float(c[take].sum())
         remaining -= spend_h[h]
@@ -169,10 +208,12 @@ def simulate_pacing(values: np.ndarray, costs: np.ndarray, hours: np.ndarray, bu
         if strategy == "static":
             continue
         if strategy == "odg":
-            target_h = (remaining + spend_h[h]) * fw[h] / fw[h:].sum()
-            lam = max(0.0, lam + eta * (spend_h[h] - target_h) / max(target_h, 1e-12))
+            denom = fw[h:].sum()
+            target_h = (remaining + spend_h[h]) * fw[h] / denom if denom > 0 else remaining + spend_h[h]
+            if target_h > 0:
+                lam = max(0.0, lam + eta * (spend_h[h] - target_h) / target_h)
         elif strategy == "pid":
-            err = (cum_spend - budget * fw[:h + 1].sum()) / budget
+            err = (cum_spend - budget * fw[:h + 1].sum()) / budget if budget > 0 else 0.0
             cum_err += err
             lam = max(0.0, lam0 + kp * err + ki * cum_err + kd * (err - prev_err))
             prev_err = err
