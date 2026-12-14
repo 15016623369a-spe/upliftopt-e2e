@@ -548,7 +548,7 @@ def build(mode: str) -> str:
           + f"（{mc['milp_seconds']:.2f} 秒，{mc['milp_status'].split('(')[-1].rstrip(')')}）；对偶阈值可行解 {mc['dual_lower']:.4f}、加局部替换 {mc['dual_swap_lower']:.4f}、"
           f"拉格朗日上界 {mc['dual_upper']:.4f}"
           + (f"，阈值解距 MIP 对偶界不超过 {mc['dual_gap_to_milp_bound']:.4f}" if mc.get("dual_gap_to_milp_bound") is not None else "")
-          + "（运行时断言：MILP 可行解 ≤ 拉格朗日上界，阈值可行解 ≤ MIP 对偶界）。{intc(lc['n_users'])} 人子样本上的 LP 松弛上界为 {lc['lp_relaxation']:.4f}"
+          + f"（运行时断言：MILP 可行解 ≤ 拉格朗日上界，阈值可行解 ≤ MIP 对偶界）。{intc(lc['n_users'])} 人子样本上的 LP 松弛上界为 {lc['lp_relaxation']:.4f}"
           f"（{lc['note']}）。这些差距只说明本数据、本成本结构下的情形，不能外推到成本差异更大的场景。\n")
         rel5 = abs(dd["predicted_net"] / ec5["predicted_net"] - 1) if ec5["predicted_net"] else 0
         if rel5 < 0.005:
@@ -590,7 +590,7 @@ def build(mode: str) -> str:
             np_rows = [r for r in SS["summary"] if r["scenario"] == "no_positive_value"]
             none_spent = bool(np_rows) and all(r["attainment_mean"] == 0 for r in np_rows)
             w(f"\n{'所有轮次都没有超预算' if SS['budget_violations'] == 0 else '出现超预算'}"
-              + ("；无正收益场景下所有策略都不投放" if none_spent else "") + "。在线对偶梯度表现最差的场景是 `{worst['scenario']}`（均值 {pct(worst['value_ratio_mean'], 1)}）"
+              + ("；无正收益场景下所有策略都不投放" if none_spent else "") + f"。在线对偶梯度表现最差的场景是 `{worst['scenario']}`（均值 {pct(worst['value_ratio_mean'], 1)}）"
               + ("——它跟踪的是参考日的消耗曲线，高质量流量换到别的时段时，控制器会按旧曲线把预算留给已经变差的时段，说明配速方案依赖历史曲线的代表性。" if "quality" in worst["scenario"] else "。")
               + "\n")
             w(f"![stress](../artifacts/{pre}pacing_stress.png)\n")
@@ -756,7 +756,7 @@ def build(mode: str) -> str:
         ps = PE["propensity_sensitivity"]
         rg = ps["primary_budget_range"]
         w(f"- 倾向模型敏感性（常数 / 逻辑回归 / LightGBM × 裁剪 [0.01, 0.99]、[0.05, 0.95]、[0.10, 0.90]，`propensity_sensitivity.csv`）：主预算下 Hájek 差值在 "
-          f"{pp(rg['hajek'][0], 3)} 到 {pp(rg['hajek'][1], 3)} 之间，DR 在 {pp(rg['dr'][0], 3)} 到 {pp(rg['dr'][1], 3)} 之间"
+          f"{pp(rg['hajek'][0], 4)} 到 {pp(rg['hajek'][1], 4)} 之间，DR 在 {pp(rg['dr'][0], 4)} 到 {pp(rg['dr'][1], 4)} 之间"
           f"（{'方向全部一致' if max(ps['sign_classes_at_primary'].values()) == 1 else '不同设定下方向不一致'}）；全量 ATE 的 Hájek 估计在 "
           f"{pp(ps['ate_range']['hajek'][0], 3)}–{pp(ps['ate_range']['hajek'][1], 3)}，AIPW 在 {pp(ps['ate_range']['aipw'][0], 3)}–{pp(ps['ate_range']['aipw'][1], 3)}。"
           "常数倾向对应“当作单一 RCT”，与加权口径的差距说明结论对调整方法敏感；但仅凭这些数字不能把差异全部归因于子实验分配率，"

@@ -10,7 +10,7 @@
     "code_sha256": "7ae4f4da45dac3275714301191436ebf352bed6d23f1d5e156b96f42469230fc"
   },
   "git": {
-    "commit": "da09fa11dfbee3a6550f60302c37adccc5f7444c",
+    "commit": "ffcf64314826f4cf2f8fbed1c745792b9e6a9cf1",
     "dirty": true
   },
   "environment": {
@@ -19,7 +19,7 @@
     "cpu_count": 10,
     "python": "3.12.16",
     "memory_total_gb": 17.179869184,
-    "memory_available_gb": 5.11991808,
+    "memory_available_gb": 4.986044416,
     "packages": {
       "numpy": "2.3.5",
       "pandas": "3.1.2",
@@ -79,8 +79,8 @@
       "bytes": 147911
     },
     "budget_optimization.json": {
-      "sha256": "2d0b9b717078d51e0c7b52611566f2f1f99440742805fae04e82cd865c09d952",
-      "bytes": 259542
+      "sha256": "8c66899b425a7d022fb18655005a99d606df577271de644924a2822ecb3b95fa",
+      "bytes": 101682
     },
     "decile_tables.csv": {
       "sha256": "c93a089526faa5f8177efcf20462612b6c333eaa7a7191e335f2808bf4f72a09",
@@ -103,12 +103,12 @@
       "bytes": 4406
     },
     "lp_allocation_hillstrom.csv": {
-      "sha256": "88851ce4c236d973f75fa595c1fb22c7f2fff935d9a368f49828b375c468074e",
-      "bytes": 5523
+      "sha256": "e414397891fd74f26cf66f6d888d239184f7a0f7c8da8bae4e4ff6428ab8198a",
+      "bytes": 5526
     },
     "lp_allocation_hillstrom.png": {
-      "sha256": "7688a7a55397afcd9d1f5fb729c3fb16f7124f39a521ec7d3ab4f574573e71f1",
-      "bytes": 109672
+      "sha256": "f2d33b43577c13984de4e7035ca162fbe0d6f4893204e10eaf035a259f1d936e",
+      "bytes": 97797
     },
     "model_comparison.csv": {
       "sha256": "4b90c448e1f9a2cb7ca7dcfde01cad21d99ed3bd6cf571be3654da6d1194a6a1",
@@ -163,7 +163,7 @@
       "bytes": 75849
     },
     "run_meta.json": {
-      "sha256": "0a679b737b4d27166b37a8c3fbcf7277134096b3753383d26006b60a814bed41",
+      "sha256": "3842e3ae6bca20a2ea2b7df31642bbeb247a6c8db06fdd963a9552c35495891b",
       "bytes": 2428
     },
     "segment_feature_heatmap.png": {

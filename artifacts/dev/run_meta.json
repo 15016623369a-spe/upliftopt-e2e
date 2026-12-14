@@ -41,13 +41,13 @@
       "surrogate_r2": 0.6625911913599356
     },
     "05_budget_optimization": {
-      "seconds": 34.75,
-      "peak_rss_gb": 0.55,
+      "seconds": 48.7,
+      "peak_rss_gb": 0.602,
       "champion": "causal_forest"
     },
     "06_online_ab_plan": {
-      "seconds": 9.6,
-      "peak_rss_gb": 0.652,
+      "seconds": 18.19,
+      "peak_rss_gb": 0.705,
       "champion": "causal_forest",
       "cuped_reduction": 0.33222461570196826
     },
@@ -86,7 +86,7 @@
     "cpu_count": 10,
     "python": "3.12.16",
     "memory_total_gb": 17.179869184,
-    "memory_available_gb": 6.38869504,
+    "memory_available_gb": 5.243584512,
     "packages": {
       "numpy": "2.3.5",
       "pandas": "3.1.2",

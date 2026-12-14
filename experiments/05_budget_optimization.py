@@ -148,8 +148,8 @@ def run_hillstrom_lp(ctx, ref_arm: str) -> tuple[dict, pd.DataFrame, pd.DataFram
     from src.metrics.uplift_metrics import compute_qini_coefficient
     qini_test = {}
     for j, a in enumerate(arm_names):
-        m = np.isin(arm, [0, j + 1])
-        qini_test[a] = compute_qini_coefficient(hp[ctx_outcome].to_numpy()[m], (arm[m] == j + 1).astype(float), tau[m, j])
+        sel = np.isin(arm, [0, j + 1])                    # 不能复用 m：m 是毛利率
+        qini_test[a] = compute_qini_coefficient(hp[ctx_outcome].to_numpy()[sel], (arm[sel] == j + 1).astype(float), tau[sel, j])
     for frac in B["budget_fracs"]:
         budget = frac * N * costs.max()
         with Timer() as tl:
