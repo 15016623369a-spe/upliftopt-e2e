@@ -19,12 +19,12 @@ flowchart LR
 <!-- RESULTS:START -->
 ## 核心结论（自动生成自 `artifacts/*.json`）
 
-- **拼接实验的隐性偏差**：Criteo v2.1 由处理比例不同的子实验拼接。按交叉拟合 e(X) 校正后，visit 的 ITT = 0.749 pp、LATE = 21.24 pp；朴素组间差口径分别是 1.034 pp 与 28.70 pp，高出约 38%。
+- **效应量对调整方法敏感**：公开样本上 visit 的朴素组间差为 1.034 pp，用交叉拟合 e(X) 加权后为 0.749 pp（由朴素改为加权下降 27.6%；反过来朴素值比加权值高 38.0%），LATE 分别为 28.70 pp 与 21.24 pp。结论对协变量调整敏感，偏差来源与原始业务效果仍不确定：Criteo 说明公开数据经过非均匀子抽样，原始增量水平无法从中推出（[数据卡](https://huggingface.co/datasets/criteo/criteo-uplift)）。
 - **模型**：Model Valid 上冻结的冠军 **X-Learner** 的 Test Qini = 0.0965（未加权口径），500 次配对 Bootstrap + Holm 校正下显著优于 6 / 7 个对照模型（含 Response 基线，ΔQini = +0.0112）。
 - **深度因果网络**：PyTorch DragonNet 与 X-Learner 的 ΔQini = -0.0008（p = 0.715）——没有显著差异；在 12 维稠密表格上，深度表征没有带来显著收益。
 - **预算**：在冻结的 30% 触达预算下，冠军带来 20,973 次增量访问，Response 基线 20,892 次（e(X) 加权，相对不投放的增量；与下一条的全体访问率差是两种自归一化估计，有限样本中不严格相等）。
 - **百万级离散分配**：2,795,919 用户的对偶阈值分配函数耗时 208.9 ms（不含训练与预测），可行解与对偶上界的相对差距 1.2e-05%；24 时段仿真中在线对偶梯度的预测价值为事后离线基准的 98.7%（静态 88.0%），这是特定仿真场景下的相对表现，理论最优性与真实投放收益需分别验证。
-- **上线主结果**：按冻结的 30% 触达预算（ab.policy_budget_frac），冠军策略与响应模型策略的全体访问率差为 +0.005 pp（95% CI [-0.023, +0.032] pp，相对 +0.10%），区间跨 0，证据不足以确认提升。探索性扫描（10%、20%、30%、50%）中相对差最大的是 10% 预算（+0.095 pp，相对 +2.09%，CI 不含 0）；它是在 Test 上从多个预算里挑出的最大值，幅度存在选择偏差，只能作为冻结策略后独立复验的候选。以上均为离线估计。
+- **上线主结果**：按冻结的 30% 触达预算（ab.policy_budget_frac），冠军策略与响应模型策略的全体访问率差为 +0.005 pp（95% CI [-0.023, +0.032] pp，相对 +0.10%），区间跨 0，证据不足以确认提升。探索性扫描（10%、20%、30%、50%）中相对差最大的是 10% 预算（+0.095 pp，相对 +2.09%，CI 不含 0）；它是在 Test 上从多个预算里挑出的最大值，幅度存在选择偏差，只能作为冻结策略后独立复验的候选。以上均为离线估计；这份 Test 在 V1 中已被看过，本次结果只说明隔离后能复现，确认性结论需要新数据或预先设计的线上实验。
 
 ![Qini 与 Uplift 曲线](artifacts/qini_auuc_curves_test.png)
 
@@ -43,7 +43,7 @@ pytest -v
 bash scripts/run_all.sh --smoke
 ```
 
-数据获取见 [scripts/download_instructions.md](scripts/download_instructions.md)（含 sha256 校验）。放好后：
+数据获取见 [scripts/download_instructions.md](scripts/download_instructions.md)（含 sha256 校验）。Criteo Uplift v2.1 按 CC BY-NC-SA 4.0 发布（仅限非商业用途），引用：Diemert et al., *A Large Scale Benchmark for Uplift Modeling*, AdKDD @ KDD 2018；数据说明与勘误见 [Criteo AI Lab](https://ailab.criteo.com/criteo-uplift-prediction-dataset/)，非均匀抽样说明见 [数据卡](https://huggingface.co/datasets/criteo/criteo-uplift)。放好后：
 
 ```bash
 bash scripts/run_all.sh --dev
@@ -84,7 +84,7 @@ bash scripts/run_all.sh --full
 
 - **防穿越**：`src/data/causal_guard.py` 在每个特征矩阵入模前拦截 `exposure`、非目标结果列、处理变量（S-Learner 显式放行）、ID 类列，并检查白名单（仅 f0–f11）与“改名穿越”。`exposure` 只在 `01` 的 LATE 估计中出现。
 - **不平衡 T/C 的数学口径**：Qini 用比例缩放 `G(k) = Y_T(k) − Y_C(k)·N_T(k)/N_C(k)`；转换结果用 `Y* = Y(T−e)/(e(1−e))`；单测证明零效应下未缩放公式会给出约 0.7·k 的虚假增量、朴素 50/50 标签在 e=0.85 时有偏。
-- **子实验拼接与加权口径**：Criteo 的 12 个特征 |SMD| 均 < 0.05，但都在超大样本下统计显著——数据由多个处理比例不同的增量实验拼接。全报告的效应量（ITT/LATE 校正值、Uplift@K、分位表、人群画像、预算前沿、策略价值）都用交叉拟合 e(X) 加权、各臂自归一化的 Hájek 估计；排序指标 Qini / AUUC 沿用标准未加权定义，另给加权版作稳健性。
+- **子实验拼接与加权口径**：Criteo 的 12 个特征 |SMD| 均 < 0.05，但都在超大样本下统计显著，交叉拟合倾向模型也显示处理概率随 X 有微弱变化。Criteo 官方说明数据由多个增量实验拼接而成，一种可能的解释是各实验的处理比例不同（官方未公布，无法直接核实）。全报告的效应量（ITT/LATE 校正值、Uplift@K、分位表、人群画像、预算前沿、策略价值）以交叉拟合 e(X) 加权、各臂自归一化的 Hájek 估计为主口径并列出朴素值；排序指标 Qini / AUUC 沿用标准未加权定义，另给加权版作稳健性。加权值同样不是已知真值：公开数据经过非均匀子抽样，原始增量水平无法从中推出。
 - **交叉拟合**：X / DR / IPW 的伪结果全部来自 5 折 OOF 的 μ0、μ1、e；用纯噪声 + 极易过拟合的树验证 OOF 预测与自身标签无关。
 - **隔离与冻结**：调参、早停（DragonNet 也按损失而非 Qini 早停，避免与冠军选择共用同一指标）与冠军选择只用 Model Valid；预算、基线、CUPAC 协变量、Hillstrom 参照臂、校准、成本档与画像阈值只用 Policy Valid。`02b` 把这些决策连同输入指纹写进 `frozen_policy.json`，03–06 启动时重算指纹并校验决策哈希，不匹配即中止；冻结前读取 Test 标签会被拒绝，同一 run_id 不允许写入不同决策。预测文件不含标签，评估时按 `row_id` 一对一合并。
 - **并列得分**：所有分位 / Top-K 计算都把跨越切点的并列组按比例分摊（等价于随机打散的期望），结果与数据行序无关；按行序打破并列会在 IPW-TO 这类大面积并列的预测上“制造”虚假的 Sleeping Dogs（有专门单测）。

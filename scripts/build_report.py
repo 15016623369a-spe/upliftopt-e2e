@@ -20,6 +20,12 @@ LBL = {"response": "Response 模型", "s_learner": "S-Learner", "t_learner": "T-
        "dr_learner": "DR-Learner", "ipw_to": "IPW-TO", "causal_forest": "Causal Forest", "dragonnet": "DragonNet",
        "random": "Random"}
 ALPHA = 0.05
+TEST_SEEN = ("这份 Test 在 V1（提交 `b4f8a60`）中已经被看过：V1 的摘要预算、Hillstrom 随机基线臂与 CUPAC 协变量都曾在它上面挑选。"
+             "V2 的冻结流程保证本次所有决策都没有读取 Test，但同一份 Test 只能验证代码隔离与结果可重复，"
+             "不能当作从未被探索过的确认性证据；确认性结论需要新的数据或预先设计的线上实验。")
+TEST_SEEN_SHORT = "这份 Test 在 V1 中已被看过，本次结果只说明隔离后能复现，确认性结论需要新数据或预先设计的线上实验。"
+CRITEO_PAGE = "https://ailab.criteo.com/criteo-uplift-prediction-dataset/"
+CRITEO_CARD = "https://huggingface.co/datasets/criteo/criteo-uplift"
 
 
 def pct(x: float | None, d: int = 2) -> str:
@@ -156,6 +162,8 @@ def build(mode: str) -> str:
     ]))
     w("")
 
+    w(f"> **关于 Test 的说明**：{TEST_SEEN}\n")
+
     # ------------------------------------------------------------ 摘要
     ci_v = ev["bootstrap"]["ci"]
     ranked = sorted(models, key=lambda m: -ev["test"][m]["qini"])
@@ -179,11 +187,13 @@ def build(mode: str) -> str:
     ate_w = P.get("estimator_check", {}).get("ate")
     wv = eff[tgt].get("weighted")
     if wv:
-        w(f"2. **ITT 远小于 LATE，且朴素口径偏高**：处理组实际曝光率只有 {pct(late_v['compliance_rate'])}。"
-          f"按 e(X) 校正子实验拼接后，{tgt} 的 ITT = {pp(wv['itt']['estimate'], 3)}（95% CI {ci(wv['itt']['ci_low'] * 100, wv['itt']['ci_high'] * 100, lambda v: f'{v:.3f}')} pp），"
-          f"LATE = {pp(wv['late']['estimate'])}（{ci(wv['late']['ci_low'] * 100, wv['late']['ci_high'] * 100, lambda v: f'{v:.2f}')} pp）；"
-          f"朴素组间差口径分别为 {pp(eff[tgt]['itt']['estimate'], 3)} 与 {pp(late_v['late'])}，高出约 "
-          f"{(eff[tgt]['itt']['estimate'] / wv['itt']['estimate'] - 1) * 100:.0f}%。全报告的效应量均采用加权口径。")
+        it_n, it_w = eff[tgt]["itt"]["estimate"], wv["itt"]["estimate"]
+        w(f"2. **ITT 远小于 LATE，且效应量对调整方法敏感**：处理组实际曝光率只有 {pct(late_v['compliance_rate'])}。"
+          f"{tgt} 的朴素组间差 ITT = {pp(it_n, 3)}，用交叉拟合 e(X) 加权后为 {pp(it_w, 3)}（95% CI {ci(wv['itt']['ci_low'] * 100, wv['itt']['ci_high'] * 100, lambda v: f'{v:.3f}')} pp）；"
+          f"LATE 分别为 {pp(late_v['late'])} 与 {pp(wv['late']['estimate'])}（{ci(wv['late']['ci_low'] * 100, wv['late']['ci_high'] * 100, lambda v: f'{v:.2f}')} pp）。"
+          f"由朴素改为加权，ITT 下降 {(1 - it_w / it_n) * 100:.1f}%（以朴素值为分母）；反过来朴素值比加权值高 {(it_n / it_w - 1) * 100:.1f}%（以加权值为分母）。"
+          "这说明结论对协变量调整敏感，但不能把差异全部归因于子实验分配率，也不能把加权值当作已知真值（见 1.3 节与参考资料）。"
+          "全报告以加权口径为主、并列朴素值。")
     else:
         w(f"2. **ITT 远小于 LATE**：{tgt} 的 ITT = {pp(eff[tgt]['itt']['estimate'], 3)}，处理组实际曝光率只有 {pct(late_v['compliance_rate'])}，"
           f"Wald 估计的 LATE = {pp(late_v['late'])}（95% CI {ci(late_v['ci_low'] * 100, late_v['ci_high'] * 100, lambda v: f'{v:.2f}')} pp）。")
@@ -199,7 +209,7 @@ def build(mode: str) -> str:
              f"（{(f_ch[Bp]['incremental'] / f_rs[Bp]['incremental'] - 1) * 100:+.1f}%），随机投放 {intc(f_rd[Bp]['incremental'])} 次；其余预算见 5.1 节前沿（探索性）。" if Bp in f_ch else ""))
     scan = P.get("exploratory_results", [])
     ex = exploratory_text(P)
-    w(f"5. **主结果（冻结策略）**：{primary_text(P)}。" + (f"{ex}。" if ex else "")
+    w(f"5. **主结果（冻结策略）**：{primary_text(P)}。{TEST_SEEN_SHORT}" + (f"{ex}。" if ex else "")
       + f"CUPAC 协变量（{P['cuped']['chosen']}）在 Policy Valid 上选定，按其估计的方差缩减 {pct(P['cuped']['planned_variance_reduction'], 1)} 规划样本量"
       f"（Test 实际缩减 {pct(P['cuped']['test_variance_reduction'], 1)}）。")
     w("")
@@ -220,8 +230,8 @@ def build(mode: str) -> str:
             [[r["feature"], f"{r['smd']:+.4f}", f"{r['smd_z']:+.1f}", num(r["ks_stat"]), "是" if r["balanced"] else "**否**"] for r in c["balance"]["table"]]))
     w(f"\n![balance](../artifacts/{'' if mode == 'full' else mode + '/'}rct_balance_smd_ks.png)\n")
     w(f"解读：|SMD| 全部{'低于' if c['balance']['all_balanced'] else '未全部低于'} 0.05 的实质平衡门槛；但样本量巨大（SMD 标准误约 {num(c['balance']['table'][0]['smd_se'])}），"
-      f"有 {c['balance']['n_significant_smd_at_0.001']} 个特征的差异统计显著。Criteo v2.1 由多个增量实验拼接而成、各实验处理比例不同，"
-      "混合后特征会携带少量处理信息。对应处理：(1) 倾向得分用交叉拟合 LightGBM 估计并裁剪到 "
+      f"有 {c['balance']['n_significant_smd_at_0.001']} 个特征的差异统计显著。Criteo 官方说明数据由多个增量实验拼接而成 [1]；"
+      "如果各实验的处理比例不同，拼接后特征就会携带少量处理信息——官方没有公布各实验的处理比例，这只是与 1.3 节交叉拟合倾向模型结果一致的一种解释。对应处理：(1) 倾向得分用交叉拟合 LightGBM 估计并裁剪到 "
       f"{cfg['causal']['propensity_clip']}；(2) 第 3 节用 e(X) 逆概率加权重算 Qini 做稳健性检验。\n")
     w("### 1.3 ITT 与 LATE（Wald / IV）拆解\n")
     rows = []
@@ -248,11 +258,18 @@ def build(mode: str) -> str:
     w("- LATE 只对依从者成立，不能外推到“被分配却不会被曝光”的人；投放决策（是否分配到处理）对应的是 ITT 口径的 CATE，因此后续所有模型都以 ITT 为目标。")
     ap = c.get("audit_propensity")
     if ap and wv:
-        w(f"- **两种口径为何不同**：Criteo v2.1 由多个处理比例不同的增量实验拼接，随机化只在各子实验内部成立；处理组在高访问率人群中占比略高，"
-          f"朴素组间差因此混入了子实验之间的基线差异。e(X) 用 {ap['n_folds']} 折交叉拟合的 LightGBM 估计（每行的 e 来自没见过该行的模型，"
-          f"OOF AUC = {num(ap['oof_auc'])}，裁剪到 {ap['clip']}，只用于本节审计），分子分母都按 e(X) 加权、各臂自归一化，比值的 SE 用影响函数（delta 法）。"
-          f"加权后 {tgt} 的 ITT 比朴素口径低 {(1 - wv['itt']['estimate'] / eff[tgt]['itt']['estimate']) * 100:.0f}%，LATE 低 {(1 - wv['late']['estimate'] / eff[tgt]['late']['late']) * 100:.0f}%；"
-          "后文所有效应量（Uplift@K、分位表、人群画像、预算前沿、策略价值）都用同一类加权估计。")
+        it_n, it_w = eff[tgt]["itt"]["estimate"], wv["itt"]["estimate"]
+        w(f"- **两种口径为何不同（可能的解释）**：Criteo 官方说明数据由多个增量实验拼接而成 [1]，随机化只在各实验内部成立；"
+          f"交叉拟合倾向模型显示处理概率随 X 有微弱变化（e(X) 用 {ap['n_folds']} 折交叉拟合的 LightGBM 估计，每行的 e 来自没见过该行的模型，"
+          f"OOF AUC = {num(ap['oof_auc'])}，裁剪到 {ap['clip']}，只用于本节审计）。一种与此一致的解释是各实验的处理比例不同、处理组在高访问率人群中占比略高，"
+          "朴素组间差因此混入了实验之间的基线差异；但官方没有公布各实验的处理比例，这一点无法直接核实。"
+          "加权估计的分子分母都按 e(X) 加权、各臂自归一化，比值的 SE 用影响函数（delta 法）。"
+          f"由朴素改为加权，{tgt} 的 ITT 下降 {(1 - it_w / it_n) * 100:.1f}%、LATE 下降 {(1 - wv['late']['estimate'] / eff[tgt]['late']['late']) * 100:.1f}%（均以朴素值为分母）；"
+          f"反过来朴素 ITT 比加权值高 {(it_n / it_w - 1) * 100:.1f}%（以加权值为分母）。")
+        w("- **能下什么结论、不能下什么结论**：两种口径的差距说明估计对协变量调整敏感。仅凭这些数字不能把差异全部归因于子实验分配率，"
+          "也不能把加权值当作原始业务的真实增量——公开数据经过非均匀子抽样，原始增量水平无法从中推出 [2]。另外，官方勘误指出初版数据因各广告主的增量水平不一致而存在泄漏，"
+          f"本项目使用的是修正后的 {intc(cfg['data']['criteo']['expected_rows'])} 行版本 [1]。后文效应量（Uplift@K、分位表、人群画像、预算前沿、策略价值）"
+          "以同一类加权估计为主口径，第 7 节给出倾向模型与裁剪区间的敏感性。")
     w("")
     w("### 1.4 联合分层切分核查\n")
     sp = c["split"]
@@ -618,7 +635,7 @@ def build(mode: str) -> str:
         old_all = ec["treat_all"]["unweighted_treated_mean"]          # 旧口径下“全部触达”= 处理组均值
         bad_old = [r for r in scan if r["p_uplift_policy_ht_old"] > old_all or r["p_response_policy_ht_old"] > old_all]
         n_hi = sum(c["ht_constant_p_old"] > c["hajek_e"] for c in ec["policies"].values())
-        w(f"\n- **旧估计量的问题**：未归一化 HT 用常数 P(T=1) 做权重，而 Criteo 由处理比例不同的子实验拼接，处理比例随 X 变化；"
+        w(f"\n- **旧估计量的问题**：未归一化 HT 用常数 P(T=1) 做权重，而交叉拟合倾向模型显示处理概率随 X 有微弱变化（可能来自子实验拼接，见 1.3 节）；"
           f"核对的 {len(ec['policies'])} 个策略中有 {n_hi} 个的旧估计高于 e(X) 加权估计。"
           + ("同一口径下自相矛盾的结果：" + "；".join(
               f"{r['budget_frac']:.0%} 预算时旧估计的冠军策略 {pct(r['p_uplift_policy_ht_old'], 3)}、响应模型策略 {pct(r['p_response_policy_ht_old'], 3)}"
@@ -644,7 +661,7 @@ def build(mode: str) -> str:
           "只有排序指标 Qini / AUUC 沿用标准的未加权定义；"
           f"模型比较受影响较小：3.3 节 e(X) 加权 Qini 与原始 Qini 的排名相关 {ev['robustness_ipw_weighted_qini']['spearman_vs_unweighted']:.3f}，"
           f"冠军{'不变' if ev['robustness_ipw_weighted_qini']['champion_unchanged_among_uplift'] else '发生变化'}。\n")
-    w(f"**主结果（`ab_plan.json → primary_result`）**：{primary_text(P)}。冻结决策见 `frozen_policy.json`，选择日志见 `policy/{F['run_id']}/selection_log.csv`。\n")
+    w(f"**主结果（`ab_plan.json → primary_result`）**：{primary_text(P)}。{TEST_SEEN_SHORT}冻结决策见 `frozen_policy.json`，选择日志见 `policy/{F['run_id']}/selection_log.csv`。\n")
     if scan:
         w("**探索性扫描**（不同触达预算下两种策略的离线差异，Test 上 e(X) 加权 Hájek，线性化配对 SE；逐项 95% CI，未做多重比较校正，不能替换主结果）：\n")
         w(table(["预算", "响应模型策略访问率", "冠军策略访问率", "绝对差 [95% CI]", "相对差", "检出该差异所需每组样本（t 检验 / CUPED）", "天数（t 检验 / CUPED）"],
@@ -760,7 +777,7 @@ def build(mode: str) -> str:
           f"（{'方向全部一致' if max(ps['sign_classes_at_primary'].values()) == 1 else '不同设定下方向不一致'}）；全量 ATE 的 Hájek 估计在 "
           f"{pp(ps['ate_range']['hajek'][0], 3)}–{pp(ps['ate_range']['hajek'][1], 3)}，AIPW 在 {pp(ps['ate_range']['aipw'][0], 3)}–{pp(ps['ate_range']['aipw'][1], 3)}。"
           "常数倾向对应“当作单一 RCT”，与加权口径的差距说明结论对调整方法敏感；但仅凭这些数字不能把差异全部归因于子实验分配率，"
-          "公开数据经过非均匀抽样，加权值也不是已知真值。")
+          "公开数据经过非均匀子抽样、原始增量水平无法从中推出 [2]，加权值也不是已知真值。")
         lt = PE["late_check"]["weighted_e_hat"]
         w(f"- LATE 专项（同一 e(X) 权重、同一 Test 人群）：资格对访问的 ITT = {pp(lt['itt'], 3)}，对实际曝光的一阶段 = {pct(lt['first_stage'], 2)}（z = {lt['first_stage_z']:.0f}）"
           + (f"，Wald 比值 = {pp(lt['late'])}（95% CI {ci(lt['late_ci'][0] * 100, lt['late_ci'][1] * 100, lambda v: f'{v:.2f}')} pp）。" if lt.get("late") is not None else "，一阶段不显著，不报告比值。")
@@ -781,6 +798,7 @@ def build(mode: str) -> str:
                      + (f"；探索性扫描里只有 {'、'.join(f'{r['budget_frac']:.0%}' for r in sig_scan)} 预算的差异 CI 不含 0（最大 {max(r['relative'] for r in sig_scan) * 100:+.2f}%），"
                         "但那是看过 Test 后挑出来的，需独立复验。" if sig_scan else "；所有扫描预算下差异都不显著。")
                      + "第 6 节的 +5% / +10% / +15% 只是“可检测的门槛”，不是预期效果。")
+    items.append(f"**这份 Test 不是全新的确认集**：{TEST_SEEN}")
     if PE:
         ph, pd_ = PE["primary"]["hajek"], PE["primary"]["dr"]
         sig_h, sig_d = ph["ci_low"] > 0 or ph["ci_high"] < 0, pd_["ci_low"] > 0 or pd_["ci_high"] < 0
@@ -849,13 +867,14 @@ def build(mode: str) -> str:
                      "它验证的是控制方法在“流量超预期 + 日内质量波动”下的相对表现，绝对收益数字不能外推到真实投放。")
     if ate_w:
         av = P["estimator_check"].get("ate_valid")
-        items.append(f"**朴素 ITT 高估了绝对效应**：Criteo 的处理比例随子实验（从而随 X）变化，Test 上朴素组间差 {pp(ate_w['naive_diff_in_means'], 3)} "
+        items.append(f"**朴素与加权 ITT 差距大，且无法判断哪一个更接近真值**：交叉拟合倾向模型显示处理概率随 X 有微弱变化（可能来自子实验拼接），"
+                     f"Test 上朴素组间差 {pp(ate_w['naive_diff_in_means'], 3)} "
                      f"与 e(X) 加权的 {pp(ate_w['hajek_e'], 3)} 相差 {pp(ate_w['naive_diff_in_means'] - ate_w['hajek_e'], 3)}"
                      + (f"；Policy Valid 上同样如此（{pp(av['naive_diff_in_means'], 3)} vs {pp(av['hajek_e'], 3)}）。" if av else "。"))
         pol_ec = P["estimator_check"]["policies"]
         ht_gap = max(c["ht_constant_p_old"] - c["hajek_e"] for c in pol_ec.values())
         items[-1] += ("因此全报告的效应量统一采用 e(X) 加权口径（第 1 节同时列出朴素组间差以便对照），排序指标 Qini / AUUC 沿用未加权定义并在 3.3 节给出加权版。"
-                      "代价是结论依赖 e(X) 模型设定正确，且 SE 未计入 e(X) 的估计误差。"
+                      "代价是结论依赖 e(X) 模型设定正确，且 SE 未计入 e(X) 的估计误差；公开数据经过非均匀子抽样 [2]，加权值同样不是原始业务的真实增量。"
                       f"第 6 节旧版用常数 p 的未归一化 HT 估计策略价值，同样受此影响（核对预算下最多高估 {pp(ht_gap, 3)}），"
                       "已改为 e(X) 加权 Hájek，并加了一致性与“不高于全部触达”的运行时断言。")
     items.append("**LATE 的外推性**：LATE 只描述依从者；投放决策依据的是 ITT 口径的 CATE。若要优化“曝光后的效果”，需要竞价 / 曝光层面的额外实验。")
@@ -901,6 +920,12 @@ def build(mode: str) -> str:
       "| `budget_optimization.json → dual_and_pacing`、`pacing_trials.csv`、`pacing_stress.png` | 最优性证书、MILP 基准、压力测试逐次结果 |\n"
       "| `artifacts/dev/robustness.json`、`seed_summary.csv` | 稳定性附录（训练种子 / 切分种子） |\n"
       "| `reports/archive/causal_uplift_report_v1.md` | V1 报告（策略冻结前），仅作对照 |")
+    w("\n## 参考资料\n")
+    w(f"1. Criteo AI Lab，*Criteo Uplift Prediction Dataset*（数据说明与勘误）：<{CRITEO_PAGE}>。数据由多个增量实验拼接而成；"
+      "初版因各广告主的增量水平不一致存在泄漏，现版本为修正后的无偏版本。")
+    w(f"2. Criteo，Hugging Face 数据卡：<{CRITEO_CARD}>。公开数据经过非均匀子抽样，原始增量水平无法从数据中推出；特征经过匿名化与随机投影。")
+    w("3. E. Diemert, A. Betlei, C. Renaudin, M.-R. Amini. *A Large Scale Benchmark for Uplift Modeling*. AdKDD Workshop @ KDD 2018。"
+      "数据许可 CC BY-NC-SA 4.0（仅限非商业用途）。")
     return "\n".join(L) + "\n"
 
 
@@ -921,9 +946,11 @@ def readme_block(mode: str) -> str:
     Bp = P["primary_result"]["budget_frac"]
     L = ["## 核心结论（自动生成自 `artifacts/*.json`）", ""]
     if wv:
-        L.append(f"- **拼接实验的隐性偏差**：Criteo v2.1 由处理比例不同的子实验拼接。按交叉拟合 e(X) 校正后，visit 的 ITT = {pp(wv['itt']['estimate'], 3)}、"
-                 f"LATE = {pp(wv['late']['estimate'])}；朴素组间差口径分别是 {pp(eff['itt']['estimate'], 3)} 与 {pp(eff['late']['late'])}，"
-                 f"高出约 {(eff['itt']['estimate'] / wv['itt']['estimate'] - 1) * 100:.0f}%。")
+        it_n, it_w = eff["itt"]["estimate"], wv["itt"]["estimate"]
+        L.append(f"- **效应量对调整方法敏感**：公开样本上 visit 的朴素组间差为 {pp(it_n, 3)}，用交叉拟合 e(X) 加权后为 {pp(it_w, 3)}"
+                 f"（由朴素改为加权下降 {(1 - it_w / it_n) * 100:.1f}%；反过来朴素值比加权值高 {(it_n / it_w - 1) * 100:.1f}%），"
+                 f"LATE 分别为 {pp(eff['late']['late'])} 与 {pp(wv['late']['estimate'])}。结论对协变量调整敏感，偏差来源与原始业务效果仍不确定："
+                 f"Criteo 说明公开数据经过非均匀子抽样，原始增量水平无法从中推出（[数据卡]({CRITEO_CARD})）。")
     sig_better = [LBL[m] for m, v in vs.items() if v["significant_holm"] and v["diff_observed"] > 0]
     L.append(f"- **模型**：Model Valid 上冻结的冠军 **{LBL[champ]}** 的 Test Qini = {num(ev['test'][champ]['qini'])}（未加权口径），"
              f"{ev['bootstrap']['n_boot']} 次配对 Bootstrap + Holm 校正下显著优于 {len(sig_better)} / {len(vs)} 个对照模型"
@@ -946,7 +973,7 @@ def readme_block(mode: str) -> str:
                  f"{pct(st['odg']['predicted_value'] / st['hindsight']['predicted_value'], 1)}（静态 {pct(st['static']['predicted_value'] / st['hindsight']['predicted_value'], 1)}），"
                  "这是特定仿真场景下的相对表现，理论最优性与真实投放收益需分别验证。")
     ex = exploratory_text(P)
-    L.append(f"- **上线主结果**：{primary_text(P)}。" + (f"{ex}。" if ex else "") + "以上均为离线估计。")
+    L.append(f"- **上线主结果**：{primary_text(P)}。" + (f"{ex}。" if ex else "") + f"以上均为离线估计；{TEST_SEEN_SHORT}")
     pre = "artifacts/" if mode == "full" else f"artifacts/{mode}/"
     L += ["", f"![Qini 与 Uplift 曲线]({pre}qini_auuc_curves_test.png)", "",
           f"![预算效率前沿]({pre}budget_frontier_criteo.png)", ""]
