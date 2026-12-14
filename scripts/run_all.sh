@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 PY="${PYTHON:-python}"
 export OMP_WAIT_POLICY="${OMP_WAIT_POLICY:-PASSIVE}"
 for s in 01_rct_audit_and_split 02_baseline_vs_uplift 02b_select_and_freeze 03_evaluation_and_bootstrap \
-         04_segment_profiling 05_budget_optimization 06_online_ab_plan; do
+         04_segment_profiling 05_budget_optimization 06_online_ab_plan 07_policy_evaluation; do
   echo "=== $s"; "$PY" "experiments/$s.py" "$@"
 done
 "$PY" scripts/build_report.py "$@"

@@ -73,6 +73,7 @@ bash scripts/run_all.sh --full
 | `03_evaluation_and_bootstrap.py` | 校验冻结策略后读取 Test； Qini / AUUC（排序口径）与 e(X) 加权的 Uplift@K、10 分位表；500 次配对 Bootstrap + Holm；加权 Qini 稳健性；conversion 方差对比 | `evaluation_summary.json`、`model_comparison.csv`、`qini_auuc_curves_test.png`、`uplift_deciles_test.png`、`bootstrap_ci_forest.png` |
 | `04_segment_profiling.py` | 高 / 中 / 低 / 负增益分群（预测 vs e(X) 加权实测）、营销四类型、响应模型补贴浪费（Top-K 按比例分摊并列）、Policy Valid 上拟合的代理决策树 | `segment_profile.json`、`segment_uplift.png`、`segment_feature_heatmap.png` |
 | `05_budget_optimization.py` | e(X) 加权预算前沿（增量 / ROI / iCAC）、V×C 敏感性、Hillstrom 多臂 LP vs 贪心 vs 对偶、百万级拉格朗日对偶（含精确 LP 交叉验证）、24 时段在线 Pacing（静态 / 在线对偶梯度 / PID / 全知上界） | `budget_optimization.json`、`budget_frontier_criteo.png`、`online_pacing_simulation.png`、`lp_allocation_hillstrom.png`、`sensitivity_*.png` |
+| `07_policy_evaluation.py` | 同一对冻结策略上 DM / Hájek / DR（AIPW）并列，两种绝对增量口径对账；重叠性、加权前后 SMD、ESS、决策不一致人群、倾向模型（常数 / 逻辑回归 / LightGBM）× 裁剪敏感性、同一权重下的 ITT / 曝光一阶段 / Wald | `policy_evaluation.json`、`policy_value.csv`、`estimator_reconciliation.csv`、`propensity_sensitivity.csv`、`policy_value_estimators.png` |
 | `06_online_ab_plan.py` | 冻结预算下的主结果（e(X) 加权 Hájek，与 5.1 节交叉断言）、探索性预算扫描（单列，不替换主结果）、MDE 样本量与天数、CUPED（CUPAC）与 2000 次仿真、灰度门禁参数 | `ab_plan.json`、`ab_sample_size_cuped.png` |
 
 ## 关键工程设计与方法取舍
@@ -110,5 +111,6 @@ pytest -v
 | `test_policy_registry.py` | 篡改决策、解锁、版本不符、同一 run_id 写入不同决策、冻结后改配置或替换模型输出，均明确报错 |
 | `test_prediction_alignment.py` | 调换两位 T / visit / conversion 相同的用户：旧的三列标签检查放行，row_id 与特征指纹检查拦截；标签按 row_id 合并 |
 | `test_policy_ties.py`、`test_report_consistency.py` | 并列分摊与行序无关、Hillstrom 参照臂只看验证集；主预算 30%、扫描最佳 10%、主效果为负时报告仍以 30% 为主 |
+| `test_dr_policy.py` | 方案中的微型手算例；自比为 0、交换变号、全投 − 全不投 = AIPW；仅倾向正确 / 仅结果正确 / 两者正确时平均偏差≈0 且覆盖率达标，两者都错时显著有偏；非法输入与无观测支持时拒绝估计；加权 SMD 与一阶段 |
 | `test_budget_allocator.py` | LP 满足预算与单客约束且 ≥ 贪心、LP 严格优于贪心的反例、对偶与 LP 一致、只发正收益、IPW 策略价值无偏、加权前沿无偏、PAVA、样本量公式与 CUPED |
 | `test_pacing.py` | 对偶解预算贴合 < 0.1%（含大面积并列）、不劣于等成本排序、Pacing 预算硬约束永不突破、流量超预期时静态阈值提前耗尽而在线对偶 / PID 撑到晚高峰 |

@@ -109,10 +109,11 @@ def build(mode: str) -> str:
     S = load_json(art / "segment_profile.json")
     B = load_json(art / "budget_optimization.json")
     P = load_json(art / "ab_plan.json")
+    PE = load_json(art / "policy_evaluation.json") if (art / "policy_evaluation.json").exists() else None
     R = load_json(art / "run_meta.json")
     F = load_json(art / "frozen_policy.json")
     D = F["decisions"]
-    for j in (A, M, E, S, B, P):
+    for j in (A, M, E, S, B, P, *([PE] if PE else [])):
         if j["_meta"].get("run_id") not in (None, F["run_id"]):
             raise SystemExit(f"产物来自另一次冻结（{j['_meta'].get('run_id')} ≠ {F['run_id']}），请按顺序重跑 02b → 06")
     for j in (A, M, E, S, B, P):
@@ -499,7 +500,7 @@ def build(mode: str) -> str:
       f"LP 解中分数变量最多 {max_frac} 个（只有一个预算约束，顶点解至多让一个用户取分数值）。")
     w(f"- **一刀切对照**（每千人）：" + "；".join(f"{k.replace('all_', '全发 ')} {v['ipw_incremental_profit_per_customer'] * 1000:+.1f} ± {1.96 * v['se'] * 1000:.1f}" for k, v in H["blanket_policies"].items()) + "。")
     w(f"- **预测与实测的落差**：LP 的预测目标（模型认为能赚的钱）远高于 IPW 实测值，且 Test 仅 {intc(H['n_test_customers'])} 人、spend 重尾，实测置信区间普遍跨 0。"
-      "也就是说，这里能确认的是**优化器正确**（约束满足、LP ≥ 贪心、对偶一致），**不能**确认 LP 分配在 Hillstrom 上的离线收益显著优于贪心或随机——见第 7 节。\n")
+      "也就是说，这里能确认的是**优化器正确**（约束满足、LP ≥ 贪心、对偶一致），**不能**确认 LP 分配在 Hillstrom 上的离线收益显著优于贪心或随机——见第 8 节。\n")
     w(f"![lp](../artifacts/{pre}lp_allocation_hillstrom.png)\n")
     w(f"![lpsens](../artifacts/{pre}sensitivity_hillstrom_lp.png)\n")
 
@@ -642,8 +643,59 @@ def build(mode: str) -> str:
     w(f"- 防交叉污染：{'；'.join(g['contamination_control'])}。")
     w(f"- 决策规则：{g['decision_rule']}；{g['peeking']}。\n")
 
-    # ------------------------------------------------------------ 7. 负结果
-    w("## 7. 负结果与方法局限（如实记录）\n")
+
+    # ------------------------------------------------------------ 7. 估计器对照与识别诊断
+    if PE:
+        w("## 7. 估计器对照与识别诊断（`07_policy_evaluation.py` → `policy_evaluation.json`）\n")
+        w(f"同一对策略（A = {LBL[PE['baseline']]} 前 B%，B = 冻结冠军 {LBL[PE['champion']]} 前 B%）、同一批 Test 用户上，并列三种估计："
+          "**DM** 只用结果模型 m0 + π(m1 − m0)；**Hájek** 按策略质量与 1/e 自归一化（02b 冻结的主估计器）；"
+          "**DR** 用 AIPW 增强结果 A1 = m1 + T(Y − m1)/e、A0 = m0 + (1 − T)(Y − m0)/(1 − e)，Δ = mean[(π_B − π_A)(A1 − A0)]。"
+          "m0 / m1 / e 都是 02 交叉拟合、只在 Train 上拟合的样本外预测。SE 为独立行近似，未计入 nuisance 与策略选择的不确定性。\n")
+        pr = PE["primary"]
+        w(table(["估计器", "A 访问率", "B 访问率", "差值 B − A [95% CI]", "相对", "增量访问（× N）"],
+                [[{"dm": "DM", "hajek": "Hájek（主）", "dr": "DR（AIPW）"}[k], pct(r["value_a"], 3), pct(r["value_b"], 3),
+                  f"{pp(r['delta'], 3)} {ci(r['ci_low'] * 100, r['ci_high'] * 100, lambda v: f'{v:+.3f}')}",
+                  f"{r['relative_delta'] * 100:+.2f}%" if r.get("relative_delta") is not None else "—", f"{r['incremental_count']:+,.0f}"]
+                 for k, r in pr.items() if r.get("status") == "ok"]))
+        dv = PE["dr_vs_hajek_primary"]
+        w(f"\n冻结的 {PE['budget_frac']:.0%} 预算下，DR 与 Hájek 的点估计相差 {pp(dv['diff'], 4)}，方向{'一致' if dv['same_sign'] else '相反'}"
+          + ("，两者的区间都覆盖 0" if dv["both_ci_cover_zero"] else "") + "。DM 的区间明显更窄，因为它不含结果噪声、只反映结果模型自身的判断，"
+          "外推偏差无法从它的 SE 中看出。运行时恒等式：同一策略自比差值 = "
+          f"{PE['identities']['self_comparison_delta']}、SE = {PE['identities']['self_comparison_se']}；DR 的全投 − 全不投 = {pp(PE['identities']['dr_all_minus_none'], 4)}，"
+          f"与 AIPW 平均效应 {pp(PE['identities']['aipw_ate'], 4)} 一致。\n")
+        w(f"![estimators](../artifacts/{pre}policy_value_estimators.png)\n")
+        w("**两种绝对增量口径对账**（`estimator_reconciliation.csv`）：前沿口径 = 各策略触达人群内的自归一化组间差 × 触达人数，"
+          "总体口径 = 全体用户访问率差 × N。两者的子群与分母不同，有限样本中不保证相等；不要用一种口径的点值配另一种口径的区间。\n")
+        w(table(["预算", "角色", "前沿口径 B − A [±1.96 SE]", "总体 Hájek B − A [±1.96 SE]", "总体 DR B − A [±1.96 SE]", "前沿 − 总体 Hájek"],
+                [[f"{r['budget_frac']:.0%}", "主" if r["role"] == "primary" else "探索",
+                  f"{r['frontier_diff']:+,.0f} ± {1.96 * r['frontier_diff_se']:,.0f}", f"{r['population_hajek_diff']:+,.0f} ± {1.96 * r['population_hajek_diff_se']:,.0f}",
+                  f"{r['population_dr_diff']:+,.0f} ± {1.96 * r['population_dr_diff_se']:,.0f}", f"{r['frontier_minus_population_hajek']:+,.0f}"]
+                 for r in PE["reconciliation"]]))
+        dg = PE["diagnostics"]
+        ov, bl, dis = dg["overlap"], dg["balance"], dg["disagreement_primary"]
+        w(f"\n**识别诊断**：")
+        w(f"- 重叠性：原始 e(X) 在处理组的 0.1% / 99.9% 分位为 {num(ov['treated']['e_quantiles']['0.001'])} / {num(ov['treated']['e_quantiles']['0.999'])}，"
+          f"对照组为 {num(ov['control']['e_quantiles']['0.001'])} / {num(ov['control']['e_quantiles']['0.999'])}；裁剪到 {ov['clip']} 的比例 {pct_small(ov['clipped_share'])}。"
+          f"对照组最大权重 {ov['control']['max_weight']:.1f}，前 1% 权重占 {pct(ov['control']['top1pct_weight_share'], 1)}，有效样本量为名义的 {pct(ov['control']['ess_ratio'], 1)}。")
+        w(f"- 平衡：加权前最大 |SMD| = {num(bl['max_abs_smd_raw'])}，按 e(X) 加权后 {num(bl['max_abs_smd_weighted'])}；"
+          f"{bl['n_features_worse_after_weighting']} 个特征加权后 |SMD| 反而变大。")
+        w(f"- 决策不一致人群：两种策略在 {pct(dis['share_users'], 1)} 的用户上做出不同决策（处理组 {intc(dis['n_treated'])} 人、对照组 {intc(dis['n_control'])} 人，"
+          f"对照部分的有效样本量 {intc(dis.get('ess_control', 0))}）；策略差只来自这部分用户。")
+        ps = PE["propensity_sensitivity"]
+        rg = ps["primary_budget_range"]
+        w(f"- 倾向模型敏感性（常数 / 逻辑回归 / LightGBM × 裁剪 [0.01, 0.99]、[0.05, 0.95]、[0.10, 0.90]，`propensity_sensitivity.csv`）：主预算下 Hájek 差值在 "
+          f"{pp(rg['hajek'][0], 3)} 到 {pp(rg['hajek'][1], 3)} 之间，DR 在 {pp(rg['dr'][0], 3)} 到 {pp(rg['dr'][1], 3)} 之间"
+          f"（{'方向全部一致' if max(ps['sign_classes_at_primary'].values()) == 1 else '不同设定下方向不一致'}）；全量 ATE 的 Hájek 估计在 "
+          f"{pp(ps['ate_range']['hajek'][0], 3)}–{pp(ps['ate_range']['hajek'][1], 3)}，AIPW 在 {pp(ps['ate_range']['aipw'][0], 3)}–{pp(ps['ate_range']['aipw'][1], 3)}。"
+          "常数倾向对应“当作单一 RCT”，与加权口径的差距说明结论对调整方法敏感；但仅凭这些数字不能把差异全部归因于子实验分配率，"
+          "公开数据经过非均匀抽样，加权值也不是已知真值。")
+        lt = PE["late_check"]["weighted_e_hat"]
+        w(f"- LATE 专项（同一 e(X) 权重、同一 Test 人群）：资格对访问的 ITT = {pp(lt['itt'], 3)}，对实际曝光的一阶段 = {pct(lt['first_stage'], 2)}（z = {lt['first_stage_z']:.0f}）"
+          + (f"，Wald 比值 = {pp(lt['late'])}（95% CI {ci(lt['late_ci'][0] * 100, lt['late_ci'][1] * 100, lambda v: f'{v:.2f}')} pp）。" if lt.get("late") is not None else "，一阶段不显著，不报告比值。")
+          + "相关性与单调性（单边不依从）有数据支持；排除限制与无干扰无法用数据检验；依从者效应不能外推到全部用户。\n")
+
+    # ------------------------------------------------------------ 8. 负结果
+    w("## 8. 负结果与方法局限（如实记录）\n")
     items = []
     if not (vs.get("response", {}).get("significant_holm") and vs["response"]["diff_observed"] > 0):
         items.append(f"**Uplift 模型没有显著打败响应模型（visit）**：冠军 − Response 的 ΔQini = {num(resp_vs['diff_observed'])}，Holm p = {pval(resp_vs['p_holm'])}。"
@@ -657,6 +709,13 @@ def build(mode: str) -> str:
                      + (f"；探索性扫描里只有 {'、'.join(f'{r['budget_frac']:.0%}' for r in sig_scan)} 预算的差异 CI 不含 0（最大 {max(r['relative'] for r in sig_scan) * 100:+.2f}%），"
                         "但那是看过 Test 后挑出来的，需独立复验。" if sig_scan else "；所有扫描预算下差异都不显著。")
                      + "第 6 节的 +5% / +10% / +15% 只是“可检测的门槛”，不是预期效果。")
+    if PE:
+        ph, pd_ = PE["primary"]["hajek"], PE["primary"]["dr"]
+        sig_h, sig_d = ph["ci_low"] > 0 or ph["ci_high"] < 0, pd_["ci_low"] > 0 or pd_["ci_high"] < 0
+        if (ph["delta"] > 0) != (pd_["delta"] > 0) or sig_h != sig_d:
+            items.append(f"**DR 与 Hájek 的结论不一致**：冻结预算下 Hájek 差值 {pp(ph['delta'], 3)}（{'显著' if sig_h else '不显著'}），"
+                         f"DR {pp(pd_['delta'], 3)}（{'显著' if sig_d else '不显著'}）。主估计器在看到 Test 之前已冻结为 Hájek，结论按它报告；"
+                         "两者的分歧说明结果模型或倾向模型至少有一个设定不够好，需要在新数据上复验。")
     if champ != best_test:
         items.append(f"**冠军选择的赢家诅咒**：Model Valid 上冻结的 {LBL[champ]} 在 Test 上排第 {ranked.index(champ) + 1}，Test 最高的是 {LBL[best_test]}；"
                      "两者差异 " + (f"Holm p = {pval(vs[best_test]['p_holm'])}，{sig(vs[best_test]['p_holm'])}。" if best_test in vs else "见 3.1 表。")
@@ -711,7 +770,7 @@ def build(mode: str) -> str:
     w("")
 
     # ------------------------------------------------------------ 8. 复现
-    w("## 8. 复现与产物索引\n")
+    w("## 9. 复现与产物索引\n")
     w("```bash\nconda env create -f environment.yml && conda activate uplift\npytest -v\nbash scripts/run_all.sh --full\n```\n")
     w(table(["阶段", "耗时（秒）", "峰值内存（GB）"], [[k, f"{v['seconds']:.0f}", f"{v['peak_rss_gb']:.2f}"] for k, v in R["stages"].items()]))
     w("\n| 产物 | 内容 |\n|---|---|\n"
@@ -720,7 +779,9 @@ def build(mode: str) -> str:
       "| `evaluation_summary.json`、`model_comparison.csv`、`decile_tables.csv`、`uplift_at_k.csv` | 全部评估指标、Bootstrap CI、配对检验 |\n"
       "| `segment_profile.json`、`segment_table.csv` | 四象限画像、营销类型、补贴浪费、代理树 |\n"
       "| `budget_optimization.json`、`budget_frontier_criteo.csv`、`lp_allocation_hillstrom.csv`、`sensitivity_*.csv`、`online_pacing_simulation.png` | 前沿（加权与未加权）、LP、敏感性、百万级对偶与 24 时段 Pacing |\n"
-      "| `ab_plan.json`、`ab_sample_size.csv` | 样本量、CUPED、门禁参数 |\n"
+      "| `ab_plan.json`、`ab_sample_size.csv` | 主结果、探索性扫描、样本量、CUPED、门禁参数 |\n"
+      "| `frozen_policy.json`、`policy/<run_id>/selection_log.csv`、`splits.json` | 冻结决策、决策哈希与输入指纹、验证集上的全部候选、切分清单 |\n"
+      "| `policy_evaluation.json`、`policy_value.csv`、`estimator_reconciliation.csv`、`propensity_sensitivity.csv` | DM / Hájek / DR 并列、两种增量口径对账、重叠性 / 平衡 / ESS / 倾向模型敏感性、LATE 一阶段 |\n"
       "| `run_meta.json` | 各阶段耗时、峰值内存、硬件与包版本 |")
     return "\n".join(L) + "\n"
 
