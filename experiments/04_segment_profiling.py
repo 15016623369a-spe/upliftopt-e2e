@@ -1,11 +1,12 @@
 """阶段 4：高 / 中 / 低 / 负增益四象限人群画像与可解释归因（冠军模型，Test 集）。
 
-- 分群：预测增益 τ̂ < 0 为“负增益”；τ̂ ≥ 0 的人群按 Test 上的三分位切为 低 / 中 / 高；
+- 分群：预测增益 τ̂ < 0 为“负增益”；τ̂ ≥ 0 的人群按 02b 在 Policy Valid 上冻结的三分位切点分为 低 / 中 / 高；
   每群报告预测 τ̂ 均值与 RCT 实测组间 uplift（含 95% CI），检验画像是否“说到做到”；
   实测 uplift 一律用交叉拟合 e(X) 加权的自归一化组间差（Criteo 的处理比例随 X 变化，未加权组间差会被抬高）；
 - 经典营销四类型映射：Persuadables / Sure Things / Lost Causes / Sleeping Dogs（用响应模型得分区分自然转化倾向）；
 - 补贴浪费：响应模型前 20% 人群落入低 / 负增益群的比例及其真实 uplift；
-- 归因：在 Valid 上拟合深度 3 的代理决策树（解释冠军 τ̂），在 Test 上报告保真度 R² 与每片叶子的真实 uplift。
+- Top-K 人群用 topk_policy 的选中概率（跨切点并列按比例分摊），份额与统计量都按概率加权；
+- 归因：在 Policy Valid 上拟合深度 3 的代理决策树（解释冠军 τ̂），在 Test 上报告保真度 R² 与每片叶子的真实 uplift。
 """
 from __future__ import annotations
 
@@ -23,8 +24,10 @@ from sklearn.tree import DecisionTreeRegressor, export_text
 from scipy.stats import norm
 
 from src.data.causal_guard import guard_matrix
-from src.experiment.ab_design import weighted_group_diff
+from src.experiment.ab_design import topk_policy, weighted_group_diff
 from src.data.loader import load_split
+from src.policy.evaluation import load_scored
+from src.policy.registry import require_frozen
 from src.metrics.uplift_metrics import spearman_corr
 from src.utils.config import context_from_cli
 from src.utils.plotting import DIV_CMAP, INK, MUTED, label, plt, save
@@ -34,21 +37,22 @@ SEG_ORDER = ["high", "mid", "low", "negative"]
 SEG_LABEL = {"high": "High uplift", "mid": "Mid uplift", "low": "Low uplift", "negative": "Negative uplift"}
 
 
-def assign_segments(tau: np.ndarray) -> tuple[np.ndarray, dict]:
-    pos = tau >= 0
-    q1, q2 = np.quantile(tau[pos], [1 / 3, 2 / 3]) if pos.any() else (0.0, 0.0)
-    seg = np.where(~pos, "negative", np.where(tau >= q2, "high", np.where(tau >= q1, "mid", "low")))
-    return seg, {"positive_tertile_cuts": [float(q1), float(q2)], "negative_rule": "tau_hat < 0"}
+def assign_segments(tau: np.ndarray, cuts: list[float]) -> tuple[np.ndarray, dict]:
+    """切点来自冻结策略（Policy Valid 上 τ̂ ≥ 0 部分的三分位），Test 上只做查表。"""
+    q1, q2 = cuts
+    seg = np.where(tau < 0, "negative", np.where(tau >= q2, "high", np.where(tau >= q1, "mid", "low")))
+    return seg, {"positive_tertile_cuts": [float(q1), float(q2)], "negative_rule": "tau_hat < 0", "cuts_fit_on": "policy_valid"}
 
 
 def group_stats(mask: np.ndarray, y: np.ndarray, t: np.ndarray, tau: np.ndarray, resp: np.ndarray,
                 e: np.ndarray) -> dict:
-    """人群内的实测 uplift：处理组 / 对照组均值按交叉拟合 e(X) 加权自归一化，线性化 95% CI。"""
-    n = int(mask.sum())
-    out = {"n": n, "share": n / len(y), "tau_pred_mean": float(tau[mask].mean()) if n else None,
-           "response_score_mean": float(resp[mask].mean()) if n else None}
-    if n and (t[mask] == 1).sum() > 1 and (t[mask] == 0).sum() > 1:
-        w = mask.astype(float)
+    """人群内的实测 uplift：处理组 / 对照组均值按交叉拟合 e(X) 加权自归一化，线性化 95% CI。
+    mask 可以是 0/1 选择或选中概率（并列按比例分摊），人数与均值都按概率加权。"""
+    w = np.asarray(mask, dtype=float)
+    n = float(w.sum())
+    out = {"n": n, "share": n / len(y), "tau_pred_mean": float((w * tau).sum() / n) if n else None,
+           "response_score_mean": float((w * resp).sum() / n) if n else None}
+    if n and ((w > 0) & (t == 1)).sum() > 1 and ((w > 0) & (t == 0)).sum() > 1:
         est, se = weighted_group_diff(y, t, w, e)
         a, b = w * t / e, w * (1 - t) / (1 - e)
         z = norm.ppf(0.975)
@@ -99,18 +103,21 @@ def main() -> None:
     cfg = ctx.cfg
     tgt, F = cfg["target"], cfg["columns"]["features"]
     with track_stage("04_segment_profiling", ctx.run_meta) as info:
-        ev = load_json(ctx.artifacts / "evaluation_summary.json")
-        champ = ev[tgt]["champion"]
-        pt = pd.read_parquet(ctx.processed / f"preds_{tgt}_test.parquet")
-        pv = pd.read_parquet(ctx.processed / f"preds_{tgt}_valid.parquet")
-        test, valid = load_split(ctx, "criteo", "test"), load_split(ctx, "criteo", "valid")
+        D = require_frozen(ctx)["decisions"]
+        champ = D["model"]
+        pt = load_scored(ctx, tgt, "test")
+        pv = pd.read_parquet(ctx.processed / f"preds_{tgt}_policy_valid.parquet", columns=["row_id", champ])
+        test, valid = load_split(ctx, "criteo", "test"), load_split(ctx, "criteo", "policy_valid")
+        if not (np.array_equal(test["row_id"].to_numpy(), pt["row_id"].to_numpy())
+                and np.array_equal(valid["row_id"].to_numpy(), pv["row_id"].to_numpy())):
+            raise RuntimeError("特征与预测文件的行标识不一致")
         Xte = guard_matrix(test, F, tgt, cfg["columns"], allowed=F)
         Xva = guard_matrix(valid, F, tgt, cfg["columns"], allowed=F)
         y, t = pt[tgt].to_numpy().astype(float), pt["treatment"].to_numpy().astype(float)
         e = pt["e_hat"].to_numpy()                                   # 02 中交叉拟合的 e(X)（Train 拟合，Test 只预测）
         tau, resp = pt[champ].to_numpy(), pt["response"].to_numpy()
 
-        seg, seg_rule = assign_segments(tau)
+        seg, seg_rule = assign_segments(tau, D["segments"]["positive_tertile_cuts"])
         seg_tab = {s: group_stats(seg == s, y, t, tau, resp, e) for s in SEG_ORDER}
         means, sds = Xte.mean(axis=0), Xte.std(axis=0)
         z = pd.DataFrame({s: (Xte[seg == s].mean(axis=0) - means) / sds if (seg == s).any() else np.full(len(F), np.nan)
@@ -119,24 +126,25 @@ def main() -> None:
             seg_tab[s]["feature_z"] = {f: float(z.loc[s, f]) for f in F}
             seg_tab[s]["top_features"] = z.loc[s].abs().sort_values(ascending=False).index[:3].tolist() if seg_tab[s]["n"] else []
 
-        # 经典四类型（以响应模型得分中位数区分自然转化倾向）
-        hi_resp = resp >= np.median(resp)
+        # 经典四类型（以响应模型得分中位数区分自然转化倾向；中位数在 Policy Valid 上冻结）
+        hi_resp = resp >= D["segments"]["response_score_median"]
         types = np.where(seg == "negative", "Sleeping Dogs", np.where(seg == "high", "Persuadables",
                          np.where(hi_resp, "Sure Things", "Lost Causes")))
         type_tab = {k: group_stats(types == k, y, t, tau, resp, e) for k in ["Persuadables", "Sure Things", "Lost Causes", "Sleeping Dogs"]}
 
-        # 响应模型前 20% 的补贴浪费
+        # 响应模型前 20% 的补贴浪费（选中概率按比例分摊并列，份额按概率加权）
         k = 0.2
-        top_resp = resp >= np.quantile(resp, 1 - k)
-        top_up = tau >= np.quantile(tau, 1 - k)
-        waste = {"k": k, "response_top_segment_mix": {s: float((seg[top_resp] == s).mean()) for s in SEG_ORDER},
-                 "response_top_low_or_negative_share": float(np.isin(seg[top_resp], ["low", "negative"]).mean()),
-                 "response_top_sure_things_share": float((types[top_resp] == "Sure Things").mean()),
-                 "overlap_response_vs_uplift_top": float((top_resp & top_up).sum() / top_resp.sum()),
+        top_resp, top_up = topk_policy(resp, k), topk_policy(tau, k)
+        wsum = top_resp.sum()
+        waste = {"k": k, "tie_rule": "proportional",
+                 "response_top_segment_mix": {s: float(top_resp[seg == s].sum() / wsum) for s in SEG_ORDER},
+                 "response_top_low_or_negative_share": float(top_resp[np.isin(seg, ["low", "negative"])].sum() / wsum),
+                 "response_top_sure_things_share": float(top_resp[types == "Sure Things"].sum() / wsum),
+                 "overlap_response_vs_uplift_top": float((top_resp * top_up).sum() / wsum),
                  "response_top": group_stats(top_resp, y, t, tau, resp, e),
                  "uplift_top": group_stats(top_up, y, t, tau, resp, e)}
 
-        # 代理决策树：Valid 上拟合，Test 上验证
+        # 代理决策树：Policy Valid 上拟合，Test 上验证
         depth = int(cfg["segments"]["surrogate_tree_depth"])
         tree = DecisionTreeRegressor(max_depth=depth, min_samples_leaf=max(50, int(0.02 * len(Xva))), random_state=ctx.seed)
         tree.fit(Xva, pv[champ].to_numpy())
@@ -149,7 +157,7 @@ def main() -> None:
             leaves.append({"leaf": int(lf), **group_stats(m, y, t, tau, resp, e), "surrogate_value": float(pred_te[m][0])})
         leaves.sort(key=lambda r: -r["surrogate_value"])
         leaf_real = [r.get("uplift", np.nan) for r in leaves]
-        surrogate = {"fit_on": "valid", "max_depth": depth, "fidelity_r2_test": float(r2),
+        surrogate = {"fit_on": "policy_valid", "max_depth": depth, "fidelity_r2_test": float(r2),
                      "rules": export_text(tree, feature_names=F, decimals=3),
                      "feature_importance": dict(sorted(zip(F, tree.feature_importances_.tolist()), key=lambda kv: -kv[1])),
                      "leaves_test": leaves,

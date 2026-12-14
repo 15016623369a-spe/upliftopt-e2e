@@ -1,13 +1,15 @@
 """阶段 6：上线验证设计。
 
-1. 两个上线候选策略（同一触达预算 B）：A = 响应模型前 B%（现有基线），B = 冠军 Uplift 模型前 B%。
+1. 两个上线候选策略（同一触达预算 B，B 由 02b 冻结，fixed 模式即 ab.policy_budget_frac）：
+   A = 响应模型前 B%（现有基线），B = 冠军 Uplift 模型前 B%。冻结预算下的结果是唯一的主结果（primary_result），
+   其余预算的扫描只作探索（exploratory_results），不得替换主结果——即使主效果为负、接近零或区间跨零。
    人群访问率 p(π) 用交叉拟合 e(X) 加权的自归一化（Hájek）估计（见 src/experiment/ab_design.py），
    跨越切点的并列得分按比例分摊（与 5.1 节同口径），差值的 SE 由线性化影响项配对计算。
    旧版用常数 P(T=1) 的未归一化 Horvitz-Thompson：Criteo 的处理比例随 X 变化，它会同时高估触达组与未触达组
    （50% 预算的估计甚至高于“全部触达”）；这里保留它只作为 estimator_check 中的对照，并做运行时一致性断言。
 2. α=0.05、功效 0.8 下，相对 MDE +5% / +10% / +15%（以及离线预估的真实提升）所需每组样本量与实验天数。
-3. CUPED：以处理前特征构造的代理实验前协变量（CUPAC：Train 上拟合的响应模型得分；对照：Valid 上相关性最高的单特征），
-   报告 θ*、ρ、方差缩减与样本量节约；蒙特卡洛仿真验证方差缩减、功效提升且 A/A 假阳性率不膨胀。
+3. CUPED：协变量由 02b 在 Policy Valid 上选定并冻结（响应模型得分或单特征），样本量按 Policy Valid 上估计的方差缩减规划；
+   Test 只报告实际缩减；蒙特卡洛仿真验证方差缩减、功效提升且 A/A 假阳性率不膨胀。
 4. 灰度门禁参数：分流层级、SRM 阈值、放量节奏、护栏指标、防交叉污染。
 """
 from __future__ import annotations
@@ -27,6 +29,8 @@ from src.experiment.ab_design import (cuped_simulation, cuped_summary, experimen
                                       mde_for_n, policy_value_hajek, sample_size_two_proportions, topk_policy,
                                       weighted_uplift)
 from src.metrics.uplift_metrics import compute_uplift_at_k
+from src.policy.evaluation import load_scored
+from src.policy.registry import require_frozen
 from src.utils.config import context_from_cli
 from src.utils.plotting import MUTED, label, plt, save
 from src.utils.reproducibility import load_json, track_stage
@@ -93,15 +97,16 @@ def main() -> None:
     cfg = ctx.cfg
     tgt, F, ab = cfg["target"], cfg["columns"]["features"], cfg["ab"]
     with track_stage("06_online_ab_plan", ctx.run_meta) as info:
+        D = require_frozen(ctx)["decisions"]
         ev = load_json(ctx.artifacts / "evaluation_summary.json")
-        champ = ev[tgt]["champion"]
-        pt = pd.read_parquet(ctx.processed / f"preds_{tgt}_test.parquet")
+        champ = D["model"]
+        pt = load_scored(ctx, tgt, "test")
         y, t = pt[tgt].to_numpy().astype(float), pt["treatment"].to_numpy().astype(float)
         e = pt["e_hat"].to_numpy()                       # 02 中交叉拟合、裁剪后的 e(X)（Train 拟合，Test 只预测）
         p_treat = float(t.mean())
-        B = float(ab["policy_budget_frac"])
+        B = float(D["budget_fraction"])
         N = len(y)
-        s_resp, s_up = pt["response"].to_numpy(), pt[champ].to_numpy()
+        s_resp, s_up = pt[D["baseline"]].to_numpy(), pt[champ].to_numpy()
         pv = {"treat_none": policy_value_hajek(y, t, np.zeros(N), e), "treat_all": policy_value_hajek(y, t, np.ones(N), e),
               "response_topB": policy_value_hajek(y, t, topk_policy(s_resp, B), e),
               "uplift_topB": policy_value_hajek(y, t, topk_policy(s_up, B), e)}
@@ -109,9 +114,14 @@ def main() -> None:
         diff = compare(pv["uplift_topB"], pv["response_topB"])
         pA = values["response_topB"]["rate"]
 
-        # 触达比例扫描：不同预算下 Uplift 策略相对响应模型策略的离线预估差异（用于选择上线时的对比预算）
+        primary = {"budget_frac": B, "budget_source": D["budget_source"], "mode": D["mode"], "estimator": D["primary_estimator"],
+                   "p_response_policy": values["response_topB"]["rate"], "p_uplift_policy": values["uplift_topB"]["rate"],
+                   **{k: diff[k] for k in ("abs", "se", "ci_low", "ci_high", "relative")},
+                   "significant": bool(diff["ci_low"] > 0 or diff["ci_high"] < 0), "direction": "positive" if diff["abs"] > 0 else "non-positive"}
+
+        # 探索性扫描：不同预算下两种策略的离线差异。只作探索，主结果固定为冻结预算；从中挑最大值会有赢家诅咒
         scan = []
-        for b in ab["scan_budget_fracs"]:
+        for b in D["exploratory_budgets"]:
             pi_u, pi_r = topk_policy(s_up, b), topk_policy(s_resp, b)
             vu = policy_value_hajek(y, t, pi_u, e)
             vr = policy_value_hajek(y, t, pi_r, e)
@@ -126,11 +136,12 @@ def main() -> None:
 
         # 估计量核对与运行时断言
         bo = load_json(ctx.artifacts / "budget_optimization.json")["criteo"]["frontier"]
-        front_05 = {name: next(r["incremental"] for r in bo[name] if abs(r["budget_frac"] - B) < 1e-12)
+        B_chk = B if any(abs(r["budget_frac"] - B) < 1e-12 for r in bo[champ]) else float(ab["policy_budget_frac"])
+        front_05 = {name: next(r["incremental"] for r in bo[name] if abs(r["budget_frac"] - B_chk) < 1e-12)
                     for name in ("response", champ)}
-        check = estimator_check(y, t, e, {"response": s_resp, champ: s_up}, B, p_treat, pv["treat_none"], pv["treat_all"],
+        check = estimator_check(y, t, e, {"response": s_resp, champ: s_up}, B_chk, p_treat, pv["treat_none"], pv["treat_all"],
                                 front_05)
-        pvv = pd.read_parquet(ctx.processed / f"preds_{tgt}_valid.parquet", columns=[tgt, "treatment", "e_hat"])
+        pvv = load_scored(ctx, tgt, "policy_valid", columns=["e_hat"])
         yv, tv, ev_ = pvv[tgt].to_numpy().astype(float), pvv["treatment"].to_numpy().astype(float), pvv["e_hat"].to_numpy()
         check["ate_valid"] = {"naive_diff_in_means": float(yv[tv == 1].mean() - yv[tv == 0].mean()),
                               "hajek_e": policy_value_hajek(yv, tv, np.ones(len(yv)), ev_)["value"]
@@ -144,7 +155,7 @@ def main() -> None:
                 raise AssertionError(f"{name}: V(π) 与 5.1 节口径 V(none)+增量/N 不一致（差 {c['gap_to_frontier_05_hajek_e']:.2e}）")
             if no_sig_negative and c["gap_to_treat_all"] < -1.96 * c["gap_to_treat_all_se"]:
                 raise AssertionError(f"{name}: 无显著负增益时策略价值不应显著高于全部触达")
-            if abs(c["share_selected_proportional"] - B) > 1e-9:
+            if abs(c["share_selected_proportional"] - B_chk) > 1e-9:
                 raise AssertionError(f"{name}: 比例分摊后的触达比例应精确等于预算")
         for r in scan:
             if no_sig_negative and r["p_uplift_policy"] > values["treat_all"]["rate"] + 1.96 * values["treat_all"]["se"]:
@@ -153,14 +164,18 @@ def main() -> None:
                                "consistency_tol_rule": f"max({CONSISTENCY_TOL_FLOOR}, {CONSISTENCY_TOL_SE} × SE[V(不触达)])",
                                "no_sig_negative_deciles_for_champion": no_sig_negative, "passed": True}
 
-        # CUPED 协变量：CUPAC（响应模型得分，只依赖处理前 f0–f11）与 Valid 上选出的最佳单特征
-        valid, test = load_split(ctx, "criteo", "valid"), load_split(ctx, "criteo", "test")
-        corr_v = {f: abs(np.corrcoef(valid[f].to_numpy(float), valid[tgt].to_numpy(float))[0, 1]) for f in F}
-        best_f = max(corr_v, key=corr_v.get)
-        covs = {"cupac_response_score": pt["response"].to_numpy(), f"single_feature_{best_f}": test[best_f].to_numpy(float)}
-        cuped = {k: cuped_summary(y, x) for k, x in covs.items()}
-        best_cov = max(cuped, key=lambda k: cuped[k]["variance_reduction"])
-        red = cuped[best_cov]["variance_reduction"]
+        # CUPED 协变量：02b 在 Policy Valid 上冻结；样本量按 Policy Valid 的方差缩减规划，Test 只报告实际缩减
+        best_cov = D["cupac"]["covariate"]
+        if best_cov == "cupac_response_score":
+            x_cov = pt["response"].to_numpy()
+        else:
+            test = load_split(ctx, "criteo", "test")
+            if not np.array_equal(test["row_id"].to_numpy(), pt["row_id"].to_numpy()):
+                raise RuntimeError("Test 特征与预测文件的行标识不一致")
+            x_cov = test[best_cov.removeprefix("single_feature_")].to_numpy(float)
+        covs = {best_cov: x_cov}
+        cuped = {best_cov: cuped_summary(y, x_cov)}
+        red = float(D["cupac"]["planned_variance_reduction"])
         for r in scan:
             n = r["n_per_group_for_expected"]
             r["n_per_group_for_expected_cuped"] = int(np.ceil(n * (1 - red))) if n else None
@@ -171,8 +186,8 @@ def main() -> None:
         rows = []
         alpha, power = ab["alpha"], ab["power"]
         targets = [(f"+{int(m * 100)}%", m) for m in ab["mde_rel"]]
-        if diff["relative"] > 0:
-            targets.append(("offline_expected", diff["relative"]))
+        if diff["relative"] > 0:                         # 冻结预算下的离线点估计，只作敏感性场景
+            targets.append(("offline_primary", diff["relative"]))
         for name, rel in targets:
             n = sample_size_two_proportions(pA, pA * (1 + rel), alpha, power)
             n_c = int(np.ceil(n * (1 - red)))
@@ -203,13 +218,16 @@ def main() -> None:
                                           "按用户而非曝光随机化，避免同人跨组"],
                 "decision_rule": "主指标（人均访问 / 转化）双侧 α=0.05 显著为正且护栏无显著恶化 → 全量；否则回滚",
                 "peeking": "固定样本量，不中途看 p 值停止；如需中期分析用 O'Brien-Fleming α 消耗"}
-        result = {"champion": champ, "policy_values_ipw": values, "uplift_vs_response_policy": diff, "budget_scan": scan,
+        result = {"champion": champ, "policy_values_ipw": values, "uplift_vs_response_policy": diff,
+                  "primary_result": primary, "exploratory_results": scan,
                   "policy_value_estimator": "e(X) 加权自归一化 Hájek（交叉拟合 e_hat）；并列得分按比例分摊；SE 为线性化配对",
                   "estimator_check": check,
                   "mde_for_test_size": {"n_per_group": len(y) // 2, "mde_abs": mde_for_n(pA, len(y) // 2, alpha, power),
                                         "mde_relative": mde_for_n(pA, len(y) // 2, alpha, power) / pA},
                   "sample_size": ss.to_dict(orient="records"),
-                  "cuped": {"covariates": cuped, "chosen": best_cov, "valid_feature_corr": corr_v,
+                  "cuped": {"covariates": cuped, "chosen": best_cov, "chosen_on": "policy_valid",
+                            "planned_variance_reduction": red, "test_variance_reduction": cuped[best_cov]["variance_reduction"],
+                            "policy_valid_candidates": D["cupac"]["candidates"],
                             "simulation": sim, "note": "协变量只依赖处理前特征 f0–f11，不受处理影响，满足 CUPED 前提"},
                   "gate": gate, "assumptions": {k: ab[k] for k in ("alpha", "power", "daily_eligible_users", "traffic_share_per_arm")}}
         ctx.save(result, "ab_plan.json")

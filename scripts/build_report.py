@@ -22,16 +22,16 @@ LBL = {"response": "Response 模型", "s_learner": "S-Learner", "t_learner": "T-
 ALPHA = 0.05
 
 
-def pct(x: float, d: int = 2) -> str:
-    return f"{x * 100:.{d}f}%"
+def pct(x: float | None, d: int = 2) -> str:
+    return "—" if x is None else f"{x * 100:.{d}f}%"
 
 
-def pp(x: float, d: int = 2) -> str:
-    return f"{x * 100:.{d}f} pp"
+def pp(x: float | None, d: int = 2) -> str:
+    return "—" if x is None else f"{x * 100:.{d}f} pp"           # None：小样本下某层某臂为空，估计不可得
 
 
-def num(x: float, d: int = 4) -> str:
-    return f"{x:.{d}f}"
+def num(x: float | None, d: int = 4) -> str:
+    return "—" if x is None else f"{x:.{d}f}"
 
 
 def intc(x: float) -> str:
@@ -61,6 +61,31 @@ def table(header: list[str], rows: list[list]) -> str:
     return "\n".join(out)
 
 
+def primary_text(P: dict) -> str:
+    """冻结预算下的主结果（允许为负、接近零或区间跨零），从不用扫描中的最大值替换。"""
+    r = P["primary_result"]
+    ci_txt = ci(r["ci_low"] * 100, r["ci_high"] * 100, lambda v: f"{v:+.3f}")
+    if r["ci_low"] > 0:
+        verdict = "区间不含 0，离线证据支持提升"
+    elif r["ci_high"] < 0:
+        verdict = "区间整体为负，离线证据显示冻结策略更差"
+    else:
+        verdict = "区间跨 0，证据不足以确认提升"
+    return (f"按冻结的 {r['budget_frac']:.0%} 触达预算（{r['budget_source']}），冠军策略与响应模型策略的全体访问率差为 "
+            f"{r['abs'] * 100:+.3f} pp（95% CI {ci_txt} pp，相对 {r['relative'] * 100:+.2f}%），{verdict}")
+
+
+def exploratory_text(P: dict) -> str:
+    """探索性扫描中相对差最大的预算：只作复验线索，明确标注选最大值带来的赢家诅咒。"""
+    scan = P.get("exploratory_results") or []
+    if not scan:
+        return ""
+    best = max(scan, key=lambda r: r["relative"])
+    return (f"探索性扫描（{'、'.join(f'{r['budget_frac']:.0%}' for r in scan)}）中相对差最大的是 {best['budget_frac']:.0%} 预算"
+            f"（{best['abs_diff'] * 100:+.3f} pp，相对 {best['relative'] * 100:+.2f}%，{'CI 不含 0' if best['significant'] else 'CI 含 0'}）；"
+            "它是在 Test 上从多个预算里挑出的最大值，幅度存在选择偏差，只能作为冻结策略后独立复验的候选")
+
+
 def bench_text(path: Path) -> str:
     if not path.exists():
         return "。"
@@ -85,6 +110,11 @@ def build(mode: str) -> str:
     B = load_json(art / "budget_optimization.json")
     P = load_json(art / "ab_plan.json")
     R = load_json(art / "run_meta.json")
+    F = load_json(art / "frozen_policy.json")
+    D = F["decisions"]
+    for j in (A, M, E, S, B, P):
+        if j["_meta"].get("run_id") not in (None, F["run_id"]):
+            raise SystemExit(f"产物来自另一次冻结（{j['_meta'].get('run_id')} ≠ {F['run_id']}），请按顺序重跑 02b → 06")
     for j in (A, M, E, S, B, P):
         if j["_meta"].get("warning") == SYNTHETIC_MARKER and mode == "full":
             raise SystemExit("产物来自合成数据，禁止生成正式报告")
@@ -108,7 +138,9 @@ def build(mode: str) -> str:
         ["Criteo 数据", f"{A['load']['raw_file'] if 'raw_file' in A['load'] else A['load']['source']}，加载 {intc(A['load']['n_loaded'])} / {intc(A['load']['n_population'])} 行（抽样比例 {pct(A['load']['sampling_ratio'], 1)}）"],
         ["Hillstrom 数据", f"{intc(A['hillstrom']['n'])} 行，三臂 RCT"],
         ["主目标 / 消融目标", f"`{tgt}` / `{sec}`"],
-        ["切分", f"Train / Valid / Test = {cfg['split']['train']:.0%} / {cfg['split']['valid']:.0%} / {cfg['split']['test']:.0%}，分层键 `{c['split']['stratify_key']}`"],
+        ["切分", f"Train / Model Valid / Policy Valid / Test = {cfg['split']['train']:.0%} / {cfg['split']['valid'] * cfg['valid_split']['model_valid']:.0%} / "
+               f"{cfg['split']['valid'] * cfg['valid_split']['policy_valid']:.0%} / {cfg['split']['test']:.0%}，分层键 `{c['split']['stratify_key']}`"],
+        ["冻结策略", f"run_id `{F['run_id']}`，decision_sha256 `{F['decision_sha256'][:16]}…`（`frozen_policy.json`）"],
         ["随机种子", str(A["_meta"]["seed"])],
         ["硬件", f"{hw['machine']}，{hw['cpu_count']} 核，内存 {hw['memory_total_gb'] / 1.073741824:.1f} GiB，Python {hw['python']}，"
                  f"LightGBM {hw['packages']['lightgbm']}，econml {hw['packages']['econml']}"],
@@ -129,12 +161,13 @@ def build(mode: str) -> str:
     f_rs = {r["budget_frac"]: r for r in fr["response"]}
     f_rd = {r["budget_frac"]: r for r in fr["random"]}
     abd = P["uplift_vs_response_policy"]
+    Bp = P["primary_result"]["budget_frac"]
     w("## 0. 结论摘要\n")
     late_v = eff[tgt]["late"]
     w(f"1. **随机化可信，但有可度量的轻微不平衡**：P(T=1) = {num(pop['p_treat'])}（设计 {c['srm']['design_p_treat']}，SRM p = {pval(c['srm']['p_value'])}）；"
       f"12 个特征最大 |SMD| = {num(c['balance']['max_abs_smd'])}（`{c['balance']['worst_feature']}`），"
       f"{'全部低于' if c['balance']['all_balanced'] else '未全部低于'} 0.05 门槛，但 {c['balance']['n_significant_smd_at_0.001']} 个特征在 0.001 水平统计显著，"
-      f"交叉拟合倾向得分模型在 Valid 上的 AUC = {num(M[tgt]['nuisance']['propensity_auc_valid'])}，因此 X / DR / IPW 全部使用估计的 e(X) 而非常数 0.85。")
+      f"交叉拟合倾向得分模型在 Model Valid 上的 AUC = {num(M[tgt]['nuisance']['propensity_auc_valid'])}，因此 X / DR / IPW 全部使用估计的 e(X) 而非常数 0.85。")
     ate_w = P.get("estimator_check", {}).get("ate")
     wv = eff[tgt].get("weighted")
     if wv:
@@ -147,21 +180,20 @@ def build(mode: str) -> str:
         w(f"2. **ITT 远小于 LATE**：{tgt} 的 ITT = {pp(eff[tgt]['itt']['estimate'], 3)}，处理组实际曝光率只有 {pct(late_v['compliance_rate'])}，"
           f"Wald 估计的 LATE = {pp(late_v['late'])}（95% CI {ci(late_v['ci_low'] * 100, late_v['ci_high'] * 100, lambda v: f'{v:.2f}')} pp）。")
     rest = [m for m in vs if m not in sig_better + sig_worse]
-    w(f"3. **模型对比**：按 Valid Qini 选出的冠军是 **{LBL[champ]}**（Valid Qini {num(ev['valid_qini'][champ])}）；"
+    w(f"3. **模型对比**：02b 按 Model Valid Qini 冻结的冠军是 **{LBL[champ]}**（Model Valid Qini {num(ev['valid_qini'][champ])}）；"
       f"Test 上 Qini 最高的是 **{LBL[best_test]}**（{num(ev['test'][best_test]['qini'])}）。"
       f"配对 Bootstrap（{ev['bootstrap']['n_boot']} 次，Holm 校正）下，冠军显著优于：{('、'.join(LBL[m] for m in sig_better)) or '无'}；"
       f"显著劣于：{('、'.join(LBL[m] for m in sig_worse)) or '无'}"
       + (f"；与 {'、'.join(LBL[m] for m in rest)} 的差异不显著。" if rest else "。"))
     if resp_vs:
         w(f"4. **对“错误业务基线”**：冠军相对 Response 模型的 ΔQini = {num(resp_vs['diff_observed'])}（95% CI {ci(resp_vs['ci_low'], resp_vs['ci_high'])}，Holm p = {pval(resp_vs['p_holm'])}，{sig(resp_vs['p_holm'])}）。"
-          f"优势集中在预算最紧的头部（5.1 节，e(X) 加权）：触达 10% 时冠军带来 {intc(f_ch[0.1]['incremental'])} 次增量访问，Response 模型 {intc(f_rs[0.1]['incremental'])} 次（{(f_ch[0.1]['incremental'] / f_rs[0.1]['incremental'] - 1) * 100:+.0f}%）；"
-          f"触达 30% 时两者为 {intc(f_ch[0.3]['incremental'])} vs {intc(f_rs[0.3]['incremental'])}（{(f_ch[0.3]['incremental'] / f_rs[0.3]['incremental'] - 1) * 100:+.0f}%），随机投放只有 {intc(f_rd[0.3]['incremental'])} 次。")
-    scan = P.get("budget_scan", [])
-    best_scan = max(scan, key=lambda r: r["relative"]) if scan else None
-    w(f"5. **上线预期**：同为 {P['gate']['budget_frac']:.0%} 预算，冠军策略相对响应模型策略的人群访问率相对变化 = {abd['relative'] * 100:+.2f}%"
-      f"（绝对差 95% CI {ci(abd['ci_low'] * 100, abd['ci_high'] * 100, lambda v: f'{v:+.3f}')} pp）"
-      + (f"；预算扫描中相对提升最大的是 {best_scan['budget_frac']:.0%} 预算（{best_scan['relative'] * 100:+.2f}%，{'CI 不含 0' if best_scan['significant'] else 'CI 含 0'}）" if best_scan else "")
-      + f"。CUPED（{P['cuped']['chosen']}）可把方差 / 样本量降低 {pct(P['cuped']['covariates'][P['cuped']['chosen']]['variance_reduction'], 1)}。")
+          + (f"在冻结的 {Bp:.0%} 预算下（5.1 节，e(X) 加权），冠军带来 {intc(f_ch[Bp]['incremental'])} 次增量访问，Response 模型 {intc(f_rs[Bp]['incremental'])} 次"
+             f"（{(f_ch[Bp]['incremental'] / f_rs[Bp]['incremental'] - 1) * 100:+.0f}%），随机投放 {intc(f_rd[Bp]['incremental'])} 次；其余预算见 5.1 节前沿（探索性）。" if Bp in f_ch else ""))
+    scan = P.get("exploratory_results", [])
+    ex = exploratory_text(P)
+    w(f"5. **主结果（冻结策略）**：{primary_text(P)}。" + (f"{ex}。" if ex else "")
+      + f"CUPAC 协变量（{P['cuped']['chosen']}）在 Policy Valid 上选定，按其估计的方差缩减 {pct(P['cuped']['planned_variance_reduction'], 1)} 规划样本量"
+      f"（Test 实际缩减 {pct(P['cuped']['test_variance_reduction'], 1)}）。")
     w("")
 
     # ------------------------------------------------------------ 1. RCT 审计
@@ -224,11 +256,11 @@ def build(mode: str) -> str:
     mt = M[tgt]
     w("## 2. 模型训练（`02_baseline_vs_uplift.py` → `model_training.json`）\n")
     tu = mt["tuning"]
-    w(f"- **统一底座**：LightGBM，在 Train 的 {intc(tu['n_tune_rows'])} 行分层子样本上拟合 P(Y|X,T)，按 Valid logloss 从 {len(tu['grid_results'])} 组网格中选出 "
-      f"`{tu['best_params']}`（最佳迭代 {tu['best_iter']}）。所有学习器共用这组树参数，迭代数各自在 Valid 上早停，Test 不参与。")
+    w(f"- **统一底座**：LightGBM，在 Train 的 {intc(tu['n_tune_rows'])} 行分层子样本上拟合 P(Y|X,T)，按 Model Valid logloss 从 {len(tu['grid_results'])} 组网格中选出 "
+      f"`{tu['best_params']}`（最佳迭代 {tu['best_iter']}）。所有学习器共用这组树参数，迭代数各自在 Model Valid 上早停，Policy Valid 与 Test 不参与。")
     nu = mt["nuisance"]
     w(f"- **交叉拟合 nuisance**：{nu['n_folds']} 折 OOF 拟合 μ0、μ1、e，耗时 {nu['seconds']:.0f} 秒。e(X) 的 OOF 均值 {num(nu['e_oof_mean'])}，"
-      f"范围 [{num(nu['e_oof_min'])}, {num(nu['e_oof_max'])}]，被裁剪比例 {pct(nu['e_clipped_share'], 3)}；Valid AUC {num(nu['propensity_auc_valid'])}。")
+      f"范围 [{num(nu['e_oof_min'])}, {num(nu['e_oof_max'])}]，被裁剪比例 {pct(nu['e_clipped_share'], 3)}；Model Valid AUC {num(nu['propensity_auc_valid'])}。")
     w(f"- **防同样本过拟合**：X-Learner 的 D1 = Y − μ0⁽⁻ᵏ⁾(X)、D0 = μ1⁽⁻ᵏ⁾(X) − Y，DR 的 AIPW 伪结果、IPW-TO 的 Y* 全部用 OOF 预测构造（`tests/test_meta_learners.py` 用纯噪声验证 OOF 预测与自身标签无关）。")
     w(f"- **Response 模型的定位**：只在处理组上拟合 P(Y=1 | X, T=1)，模拟业务中最常见的“按历史已触达用户的转化率打分、从高到低投放”的基线。"
       "它回答的是“谁会访问”而不是“谁会因为广告才访问”，作为对照用来量化把预算花在自然转化人群上的浪费。")
@@ -237,11 +269,11 @@ def build(mode: str) -> str:
         inf = next(iter(dn.get("inference", {}).values()), {})
         w(f"- **DragonNet（PyTorch）**：共享表征 3×{dn['params']['hidden']}（LayerNorm + ELU + Dropout {dn['params']['dropout']}）→ Q0 / Q1 / 倾向得分三头，"
           f"损失 = BCE(结果) + {dn['params']['alpha']}·BCE(倾向) + {dn['params']['beta']}·靶向正则（可学习 ε 与 clever covariate H = t/ê − (1−t)/(1−ê)，ê 裁剪 {dn['params']['clip']}）。"
-          f"特征分位截断与标准化只在 Train 上拟合；AdamW + 余弦退火，批大小 {dn['params']['batch_size']}，按 Valid Qini 早停（最多 {dn['params']['max_epochs']} 轮、耐心 {dn['params']['patience']}）。"
+          f"特征分位截断与标准化只在 Train 上拟合；AdamW + 余弦退火，批大小 {dn['params']['batch_size']}，按 Model Valid Qini 早停（最多 {dn['params']['max_epochs']} 轮、耐心 {dn['params']['patience']}）。"
           f"设备 `{dn['device']}`，共 {intc(dn['n_parameters'])} 个参数，跑了 {dn['epochs_run']} 轮、最佳在第 {dn['best_epoch']} 轮，训练 {dn['train_seconds']:.0f} 秒"
           + (f"，Test 批量推理 {intc(inf['rows_per_second'])} 条/秒" if inf else "") + "。"
-          + (f"各轮 Valid Qini 在 {min(h['valid_qini'] for h in dn['history']):.4f}–{max(h['valid_qini'] for h in dn['history']):.4f} 之间波动，"
-             "早停取的是这条噪声曲线的最大值，所以它的 Valid Qini 本身偏乐观，Test 上的表现才是可比的。" if len(dn.get("history", [])) > 1 else ""))
+          + (f"各轮 Model Valid Qini 在 {min(h['valid_qini'] for h in dn['history']):.4f}–{max(h['valid_qini'] for h in dn['history']):.4f} 之间波动，"
+             "早停取的是这条噪声曲线的最大值，所以它的 Model Valid Qini 本身偏乐观，Test 上的表现才是可比的。" if len(dn.get("history", [])) > 1 else ""))
     w("")
     rows = []
     for m in models:
@@ -276,7 +308,7 @@ def build(mode: str) -> str:
         w(f"- `{k}`：{v}")
     ate_line = (f"e(X) 加权 ATE = {pp(ev['test_ate_weighted'], 3)}（朴素组间差 {pp(ev['test_ate'], 3)}）" if "test_ate_weighted" in ev
                 else f"ATE = {pp(ev['test_ate'], 3)}")
-    w(f"\n冠军只按 **Valid** Qini 选择（{ev['champion_rule']}），Test 只用于最终评估。Test 共 {intc(ev['n_test'])} 行，{ate_line}。\n")
+    w(f"\n冠军由 02b 冻结（{ev['champion_rule']}），冻结并校验指纹后 Test 才参与计算。Test 共 {intc(ev['n_test'])} 行，{ate_line}。\n")
     w(f"### 3.1 主目标 `{tgt}`：全模型对照（Test）\n")
     rows = []
     for m in ranked:
@@ -287,9 +319,9 @@ def build(mode: str) -> str:
                      f"{t_['auuc'] * 1000:.3f}", f"{pp(u['observed'])} {ci(u['ci_low'] * 100, u['ci_high'] * 100, lambda v: f'{v:.2f}')}",
                      f"{t_['decile_spearman']:+.3f}", f"{t_['n_negative_deciles']} / {t_['n_sig_negative_deciles']}",
                      "—" if p_ is None else f"{p_['diff_observed']:+.4f}（{pval(p_['p_holm'])}）"])
-    w(table(["模型（按 Test Qini 排序）", "Valid Qini", "Test Qini [95% CI]", "AUUC ×1000", "Uplift@20%，e(X) 加权 [95% CI]",
+    w(table(["模型（按 Test Qini 排序）", "Model Valid Qini", "Test Qini [95% CI]", "AUUC ×1000", "Uplift@20%，e(X) 加权 [95% CI]",
              "分位 Spearman（加权）", "负 / 显著负分位", "冠军−该模型 ΔQini（Holm p）"], rows))
-    w(f"\nAUUC 的随机基线 = ATE/2 = {ev['test'][models[0]]['auuc_random'] * 1000:.3f}（×1000）。★ 为 Valid 选出的冠军。\n")
+    w(f"\nAUUC 的随机基线 = ATE/2 = {ev['test'][models[0]]['auuc_random'] * 1000:.3f}（×1000）。★ 为 Model Valid 上冻结的冠军。\n")
     neg_models = [m for m in models if ev["test"][m]["n_sig_negative_deciles"] > 0]
     w("**尾部分位（Sleeping Dogs）检查**：" + (
         "显著为负的分位出现在 " + "、".join(f"{LBL[m]}（{ev['test'][m]['n_sig_negative_deciles']} 个，最末分位 {pp(ev['test'][m]['tail_decile_uplift'], 3)}）" for m in neg_models)
@@ -351,7 +383,7 @@ def build(mode: str) -> str:
         rows.append([("★ " if m == evs["champion"] else "") + LBL[m], num(evs["valid_qini"][m]), f"{num(q['observed'])} {ci(q['ci_low'], q['ci_high'])}",
                      num(vc[m]["visit_qini_ci_width"]), num(vc[m]["conversion_qini_ci_width"]),
                      f"{vc[m]['conversion_qini_ci_width'] / vc[m]['visit_qini_ci_width']:.1f}×"])
-    w(table(["模型", "Valid Qini", f"Test Qini（{sec}）[95% CI]", "CI 宽度（visit）", f"CI 宽度（{sec}）", "倍数"], rows))
+    w(table(["模型", "Model Valid Qini", f"Test Qini（{sec}）[95% CI]", "CI 宽度（visit）", f"CI 宽度（{sec}）", "倍数"], rows))
     vsc = evs["bootstrap"]["champion_vs_others"]["qini"]
     sig_c = [LBL[m] for m, v in vsc.items() if v["significant_holm"]]
     w(f"\n`{sec}` 基率只有 {pct(pop['conversion_rate'], 2)}，Qini 置信区间平均宽 {sum(v['conversion_qini_ci_width'] for v in vc.values()) / len(vc):.3f}，"
@@ -395,7 +427,7 @@ def build(mode: str) -> str:
     w(f"\n**补贴浪费**：响应模型前 {wa['k']:.0%} 中有 {pct(wa['response_top_low_or_negative_share'], 1)} 落在低 / 负增益人群，{pct(wa['response_top_sure_things_share'], 1)} 属于 Sure Things；"
       f"它与冠军前 {wa['k']:.0%} 的重合度为 {pct(wa['overlap_response_vs_uplift_top'], 1)}。两者实测 uplift 分别为 {pp(wa['response_top']['uplift'], 3)} 与 {pp(wa['uplift_top']['uplift'], 3)}。\n")
     st_ = S["surrogate_tree"]
-    w(f"**可解释归因**：在 Valid 上用深度 {st_['max_depth']} 的决策树拟合冠军 τ̂，Test 上保真度 R² = {st_['fidelity_r2_test']:.3f}，"
+    w(f"**可解释归因**：在 Policy Valid 上用深度 {st_['max_depth']} 的决策树拟合冠军 τ̂，Test 上保真度 R² = {st_['fidelity_r2_test']:.3f}，"
       f"叶子的代理值与叶子实测 uplift 的 Spearman = {st_['leaf_rank_spearman']:.3f}。特征重要性前 3：{'、'.join(list(st_['feature_importance'])[:3])}。规则：\n")
     w("```text\n" + st_["rules"].rstrip() + "\n```\n")
 
@@ -426,7 +458,7 @@ def build(mode: str) -> str:
     pos = sum(1 for r in sens if r["gain_vs_best_blanket_per_1k"] > 0)
     best = max(sens, key=lambda r: r["gain_vs_best_blanket_per_1k"])
     worst = min(sens, key=lambda r: r["gain_vs_best_blanket_per_1k"])
-    w(f"**V × C 敏感性**：冠军 τ̂ 先在 Valid 上分箱 + PAVA 校准为真实 uplift（e(X) 加权组间差），决策规则“V·τ̂ > C 才触达”。{len(sens)} 个 (V, C) 组合中有 {pos} 个优于最优一刀切策略；"
+    w(f"**V × C 敏感性**：冠军 τ̂ 先在 Policy Valid 上分箱 + PAVA 校准为真实 uplift（02b 冻结）（e(X) 加权组间差），决策规则“V·τ̂ > C 才触达”。{len(sens)} 个 (V, C) 组合中有 {pos} 个优于最优一刀切策略；"
       f"最大提升出现在 V={best['value']}, C={best['cost']}（每千人 +{best['gain_vs_best_blanket_per_1k']:.2f}，触达 {pct(best['share_targeted'], 0)}），"
       f"最差为 V={worst['value']}, C={worst['cost']}（每千人 {worst['gain_vs_best_blanket_per_1k']:+.2f}）。")
     full = next(r for r in fr[champ] if abs(r["budget_frac"] - 1.0) < 1e-12)
@@ -442,7 +474,7 @@ def build(mode: str) -> str:
     H = B["hillstrom_lp"]
     w(f"### 5.2 Hillstrom 多臂线性规划（毛利率 {H['margin']}，邮件成本 {H['arm_costs']}）\n")
     w(f"决策变量 x_(i,a) ∈ [0,1]，目标 max Σ (margin·τ̂_(i,a) − c_a)·x_(i,a)，约束 Σ c_a·x ≤ B、Σ_a x_(i,a) ≤ 1。"
-      f"τ̂ 来自每臂各自的 X-Learner（结果 = spend，Valid 早停）；离线价值用 Test 上的 IPW 估计（相对不发邮件，设计概率 {[round(p, 3) for p in H['arm_probs']]}）。\n")
+      f"τ̂ 来自每臂各自的 X-Learner（结果 = spend，Model Valid 早停）；离线价值用 Test 上的 IPW 估计（相对不发邮件，设计概率 {[round(p, 3) for p in H['arm_probs']]}）。\n")
     tabH = H["table"]
     rows = []
     for b in cfg["budget"]["hillstrom"]["budget_fracs"]:
@@ -451,8 +483,13 @@ def build(mode: str) -> str:
                      f"{r['lp']['ipw_incremental_profit_per_customer'] * 1000:+.1f} ± {1.96 * r['lp']['se'] * 1000:.1f}",
                      f"{r['greedy']['ipw_incremental_profit_per_customer'] * 1000:+.1f} ± {1.96 * r['greedy']['se'] * 1000:.1f}",
                      f"{r['random_same_budget']['ipw_incremental_profit_per_customer'] * 1000:+.1f} ± {1.96 * r['random_same_budget']['se'] * 1000:.1f}",
+                     (f"{r['uniform_random_same_budget']['ipw_incremental_profit_per_customer'] * 1000:+.1f} ± {1.96 * r['uniform_random_same_budget']['se'] * 1000:.1f}"
+                      if "uniform_random_same_budget" in r else "—"),
                      pct(r["lp"]["emailed_share"], 0), int(r["lp"]["n_fractional"] or 0)])
-    w(table(["预算", "LP 预测目标", "贪心预测目标", "对偶预测目标", "LP 实测（每千人, ±1.96SE）", "贪心实测", "同预算随机实测", "LP 发信比例", "LP 分数解个数"], rows))
+    w(table(["预算", "LP 预测目标", "贪心预测目标", "对偶预测目标", "LP 实测（每千人, ±1.96SE）", "贪心实测",
+             f"同预算随机（{H['random_policy_arm']}）实测", "同预算均匀随机实测", "LP 发信比例", "LP 分数解个数"], rows))
+    w(f"\n同预算随机投放的参照臂（{H['random_policy_arm']}）{('由 02b 在 Policy Valid 上按实测净收益冻结' if 'random_policy_arm_rule' in H else '')}；"
+      "均匀随机投放让每位客户以相同概率收到任一封邮件。两种随机策略的支出都只在期望意义上等于预算。")
     lp_rows = [x for x in tabH if x["policy"] == "lp"]
     lg_rows = {x["budget_frac"]: x for x in tabH if x["policy"] == "lagrangian"}
     rel_gap = max((r["predicted_objective"] - lg_rows[r["budget_frac"]]["predicted_objective"]) / r["predicted_objective"] for r in lp_rows)
@@ -470,8 +507,8 @@ def build(mode: str) -> str:
     if DP:
         sd, pc5, A5 = DP["static_dual"], DP["online_pacing"], DP["assumptions"]
         w("### 5.3 百万级拉格朗日对偶分配与 24 时段在线 Pacing（Criteo Test）\n")
-        w(f"**价值与成本**：v_i = V·τ̂_i（V = {A5['value_per_visit']}，τ̂ 为冠军得分经 Valid 上加权分箱 + PAVA 校准后再做分段线性插值，避免分箱查表造成的大面积并列）；"
-          f"触达成本按响应模型得分（活跃度代理）三分位分为 {sd['cost_tiers']}（切点取自 Valid）。日预算 = {pct(A5['budget_frac'], 0)} × 全员触达总成本。\n")
+        w(f"**价值与成本**：v_i = V·τ̂_i（V = {A5['value_per_visit']}，τ̂ 为冠军得分经 Policy Valid 上加权分箱 + PAVA 校准后再做分段线性插值，避免分箱查表造成的大面积并列）；"
+          f"触达成本按响应模型得分（活跃度代理）三分位分为 {sd['cost_tiers']}（切点在 Policy Valid 上冻结）。日预算 = {pct(A5['budget_frac'], 0)} × 全员触达总成本。\n")
         dd, ec5 = sd["dual"], sd["equal_cost_ranking"]
         w("**静态对偶**：拉格朗日松弛后每个用户独立决策——触达当且仅当 V·τ̂_i − (1+λ)·c_i > 0；对 λ 二分，再把剩余预算按 (v/c, 原始得分) 补给边际用户。\n")
         w(table(["方法", "触达人数", "支出", "预算贴合误差", "预测净收益", "实测增量访问（加权）[95% CI]", "实测净收益"], [
@@ -497,7 +534,7 @@ def build(mode: str) -> str:
         else:
             w("")
         st5 = pc5["strategies"]
-        w(f"**24 时段在线 Pacing（仿真）**：把 Valid 当作“前一日”，在其上求静态阈值 λ0 = {pc5['lambda0_reference_day']:.3f} 和逐时段目标消耗曲线；"
+        w(f"**24 时段在线 Pacing（仿真）**：把 Policy Valid 当作“前一日”，在其上求静态阈值 λ0 = {pc5['lambda0_reference_day']:.3f} 和逐时段目标消耗曲线；"
           f"Test 当作当日，用户按配置中的早晚双峰流量与晚高峰更高的人群质量分配到 24 个时段（P(h|i) ∝ w_h·exp({A5['quality_tilt']}·u_i·s_h)），"
           f"且当日实际流量比预测多 {pct(A5['traffic_surge'] - 1, 0)}——日预算按预测流量制定（{pc5['budget_day']:,.1f}），耗尽即停。"
           f"全知 λ* = {pc5['lambda_oracle']:.3f} 是已知当日全部用户时的静态最优，只作上界。\n")
@@ -563,8 +600,9 @@ def build(mode: str) -> str:
           "只有排序指标 Qini / AUUC 沿用标准的未加权定义；"
           f"模型比较受影响较小：3.3 节 e(X) 加权 Qini 与原始 Qini 的排名相关 {ev['robustness_ipw_weighted_qini']['spearman_vs_unweighted']:.3f}，"
           f"冠军{'不变' if ev['robustness_ipw_weighted_qini']['champion_unchanged_among_uplift'] else '发生变化'}。\n")
+    w(f"**主结果（`ab_plan.json → primary_result`）**：{primary_text(P)}。冻结决策见 `frozen_policy.json`，选择日志见 `policy/{F['run_id']}/selection_log.csv`。\n")
     if scan:
-        w("不同触达预算下，两种策略的离线差异（Test 上 e(X) 加权 Hájek，线性化配对 SE）：\n")
+        w("**探索性扫描**（不同触达预算下两种策略的离线差异，Test 上 e(X) 加权 Hájek，线性化配对 SE；逐项 95% CI，未做多重比较校正，不能替换主结果）：\n")
         w(table(["预算", "响应模型策略访问率", "冠军策略访问率", "绝对差 [95% CI]", "相对差", "检出该差异所需每组样本（t 检验 / CUPED）", "天数（t 检验 / CUPED）"],
                 [[f"{r['budget_frac']:.0%}", pct(r["p_response_policy"], 3), pct(r["p_uplift_policy"], 3),
                   f"{pp(r['abs_diff'], 3)} {ci(r['ci_low'] * 100, r['ci_high'] * 100, lambda v: f'{v:+.3f}')}",
@@ -577,7 +615,8 @@ def build(mode: str) -> str:
         decreasing = all(a >= b for a, b in zip(rels, rels[1:]))
         w("\n" + (f"在 {'、'.join(sig_b)} 预算下差异的 CI 不含 0。" if sig_b else "所有预算下差异的 CI 都含 0。")
           + ("相对差随预算放宽单调收敛：预算越紧，两种策略选中的人群差别越大；预算放宽后两者都覆盖了大部分高增益人群。" if decreasing else "")
-          + f"上线对比建议选在相对优势最大的 {best_scan['budget_frac']:.0%} 预算，并按该差异（{best_scan['relative'] * 100:+.2f}%）而非 +5% 的通用门槛估算样本量。\n")
+          + "这些数字是在 Test 上看到之后的探索：若要把上线预算改成扫描中最好的那一档，需要先在新的数据或预先设计的线上实验中独立复验，"
+          "不能直接沿用这里的点估计规划样本量。\n")
     rows = [[r["scenario"], f"{r['mde_relative'] * 100:+.2f}%", intc(r["n_per_group"]), intc(r["n_per_group_cuped"]), pct(r["sample_saving"], 1),
              f"{r['days']:.1f}", f"{r['days_cuped']:.1f}", f"{r['recommended_days']} / {r['recommended_days_cuped']}"] for r in P["sample_size"]]
     w(table(["场景", "相对 MDE", "每组样本（t 检验）", "每组样本（CUPED）", "节约", "天数", "天数（CUPED）",
@@ -611,16 +650,17 @@ def build(mode: str) -> str:
                      f"在 Criteo 上访问倾向与广告增量高度正相关（响应模型前 20% 实测 uplift {pp(wa['response_top']['uplift'], 3)}，冠军前 20% 为 {pp(wa['uplift_top']['uplift'], 3)}），"
                      "因此“按响应率投放”在 visit 上并不像教科书里那样浪费。Uplift 建模的价值需要靠上线 A/B 而非离线点估计证明。")
     if abd["ci_low"] <= 0:
-        sig_scan = [r for r in P.get("budget_scan", []) if r["significant"]]
-        n_main = next((r["n_per_group"] for r in P["sample_size"] if r["scenario"] == "offline_expected"), None)
-        items.append(f"**宽预算下冠军策略的离线提升不显著**：{P['gate']['budget_frac']:.0%} 预算时相对响应模型策略只有 {abd['relative'] * 100:+.2f}%（CI 跨 0）"
-                     + (f"，检出它需要每组 {intc(n_main)} 人" if n_main else "")
-                     + (f"；只有在 {'、'.join(f'{r['budget_frac']:.0%}' for r in sig_scan)} 这类紧预算下差异才显著（最大 {max(r['relative'] for r in sig_scan) * 100:+.2f}%）。" if sig_scan else "；所有扫描预算下差异都不显著。")
-                     + "Uplift 模型相对“按响应率投放”的价值是有条件的——预算越紧越有价值；第 6 节的 +5% / +10% / +15% 只是“可检测的门槛”，不是预期效果。")
+        sig_scan = [r for r in P.get("exploratory_results", []) if r["significant"]]
+        n_main = next((r["n_per_group"] for r in P["sample_size"] if r["scenario"] == "offline_primary"), None)
+        items.append(f"**冻结预算下冠军策略的离线提升不显著**：{Bp:.0%} 预算时相对响应模型策略为 {abd['relative'] * 100:+.2f}%（CI 跨 0）"
+                     + (f"，若真实提升就是这个点估计，检出它需要每组 {intc(n_main)} 人" if n_main else "")
+                     + (f"；探索性扫描里只有 {'、'.join(f'{r['budget_frac']:.0%}' for r in sig_scan)} 预算的差异 CI 不含 0（最大 {max(r['relative'] for r in sig_scan) * 100:+.2f}%），"
+                        "但那是看过 Test 后挑出来的，需独立复验。" if sig_scan else "；所有扫描预算下差异都不显著。")
+                     + "第 6 节的 +5% / +10% / +15% 只是“可检测的门槛”，不是预期效果。")
     if champ != best_test:
-        items.append(f"**冠军选择的赢家诅咒**：Valid 选出的 {LBL[champ]} 在 Test 上排第 {ranked.index(champ) + 1}，Test 最高的是 {LBL[best_test]}；"
+        items.append(f"**冠军选择的赢家诅咒**：Model Valid 上冻结的 {LBL[champ]} 在 Test 上排第 {ranked.index(champ) + 1}，Test 最高的是 {LBL[best_test]}；"
                      "两者差异 " + (f"Holm p = {pval(vs[best_test]['p_holm'])}，{sig(vs[best_test]['p_holm'])}。" if best_test in vs else "见 3.1 表。")
-                     + " 单次 Valid 点估计选模存在噪声，生产上应结合 Bootstrap CI 选择更简单 / 更稳定的模型。")
+                     + " 单次验证集点估计选模存在噪声，生产上应结合 Bootstrap CI 选择更简单 / 更稳定的模型。")
     s_tab = ev["test"]["s_learner"]
     if s_tab["qini"] >= max(ev["test"][m]["qini"] for m in models) - 1e-12 or ranked.index("s_learner") < 3:
         items.append(f"**S-Learner 收缩并未拖累排序**：尽管 `treatment` 只占 {pct(s_share or 0, 1)} 的分裂、τ̂ 被压缩，S-Learner 的 Test Qini 仍排第 {ranked.index('s_learner') + 1}（{num(s_tab['qini'])}），"
@@ -699,14 +739,14 @@ def readme_block(mode: str) -> str:
     wv = eff.get("weighted")
     vs = ev["bootstrap"]["champion_vs_others"]["qini"]
     fr = {p: {r["budget_frac"]: r for r in B["criteo"]["frontier"][p]} for p in ("response", champ)}
-    scan = max(P["budget_scan"], key=lambda r: r["relative"])
+    Bp = P["primary_result"]["budget_frac"]
     L = ["## 核心结论（自动生成自 `artifacts/*.json`）", ""]
     if wv:
         L.append(f"- **拼接实验的隐性偏差**：Criteo v2.1 由处理比例不同的子实验拼接。按交叉拟合 e(X) 校正后，visit 的 ITT = {pp(wv['itt']['estimate'], 3)}、"
                  f"LATE = {pp(wv['late']['estimate'])}；朴素组间差口径分别是 {pp(eff['itt']['estimate'], 3)} 与 {pp(eff['late']['late'])}，"
                  f"高出约 {(eff['itt']['estimate'] / wv['itt']['estimate'] - 1) * 100:.0f}%。")
     sig_better = [LBL[m] for m, v in vs.items() if v["significant_holm"] and v["diff_observed"] > 0]
-    L.append(f"- **模型**：Valid 选出的冠军 **{LBL[champ]}** 的 Test Qini = {num(ev['test'][champ]['qini'])}，"
+    L.append(f"- **模型**：Model Valid 上冻结的冠军 **{LBL[champ]}** 的 Test Qini = {num(ev['test'][champ]['qini'])}（未加权口径），"
              f"{ev['bootstrap']['n_boot']} 次配对 Bootstrap + Holm 校正下显著优于 {len(sig_better)} / {len(vs)} 个对照模型"
              + (f"（含 Response 基线，ΔQini = {vs['response']['diff_observed']:+.4f}）" if "response" in vs else "") + "。")
     if "dragonnet_vs_x_learner" in ev["bootstrap"]["planned_comparisons"]:
@@ -715,8 +755,9 @@ def readme_block(mode: str) -> str:
                    ("显著更差；在 12 维稠密表格上，深度表征没有带来收益。" if d["p_value"] < ALPHA
                     else "没有显著差异；在 12 维稠密表格上，深度表征没有带来显著收益。"))
         L.append(f"- **深度因果网络**：PyTorch DragonNet 与 X-Learner 的 ΔQini = {d['diff_observed']:+.4f}（p = {pval(d['p_value'])}）——" + verdict)
-    L.append(f"- **预算**：只触达 10% 用户时，冠军带来 {intc(fr[champ][0.1]['incremental'])} 次增量访问，Response 基线 {intc(fr['response'][0.1]['incremental'])} 次"
-             f"（{(fr[champ][0.1]['incremental'] / fr['response'][0.1]['incremental'] - 1) * 100:+.0f}%，e(X) 加权）。")
+    if Bp in fr[champ]:
+        L.append(f"- **预算**：在冻结的 {Bp:.0%} 触达预算下，冠军带来 {intc(fr[champ][Bp]['incremental'])} 次增量访问，Response 基线 {intc(fr['response'][Bp]['incremental'])} 次"
+                 f"（e(X) 加权，相对不投放的增量；与下一条的全体访问率差是两种自归一化估计，有限样本中不严格相等）。")
     DP = B.get("dual_and_pacing")
     if DP:
         st = DP["online_pacing"]["strategies"]
@@ -724,9 +765,8 @@ def readme_block(mode: str) -> str:
                  f"流量超预期 {pct(DP['assumptions']['traffic_surge'] - 1, 0)} 的 24 时段仿真里，静态阈值"
                  + (f"在第 {st['static']['exhausted_hour']} 时花光预算" if st["static"]["exhausted_hour"] is not None else "未耗尽预算")
                  + f"，在线对偶梯度拿到全知上界的 {pct(st['odg']['predicted_value'] / st['oracle']['predicted_value'], 1)}（静态 {pct(st['static']['predicted_value'] / st['oracle']['predicted_value'], 1)}）。")
-    L.append(f"- **上线**：{scan['budget_frac']:.0%} 预算下冠军策略比响应模型策略的人群访问率高 {scan['relative'] * 100:+.2f}%"
-             f"（{'CI 不含 0' if scan['significant'] else 'CI 含 0'}），CUPAC 把所需样本量降低 "
-             f"{pct(P['cuped']['covariates'][P['cuped']['chosen']]['variance_reduction'], 1)}（每组 {intc(scan['n_per_group_for_expected_cuped'])} 人，约 {scan['days_for_expected_cuped']:.0f} 天）。")
+    ex = exploratory_text(P)
+    L.append(f"- **上线主结果**：{primary_text(P)}。" + (f"{ex}。" if ex else "") + "以上均为离线估计。")
     pre = "artifacts/" if mode == "full" else f"artifacts/{mode}/"
     L += ["", f"![Qini 与 Uplift 曲线]({pre}qini_auuc_curves_test.png)", "",
           f"![预算效率前沿]({pre}budget_frontier_criteo.png)", ""]

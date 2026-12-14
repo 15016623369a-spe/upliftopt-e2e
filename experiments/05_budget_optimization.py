@@ -3,14 +3,15 @@
 A. Criteo 单臂效率前沿：触达比例 B ∈ {10%…100%}，Random vs Response vs 冠军 Uplift 模型的
    净增量访问、增量 ROI、iCAC（Test RCT 实测，含 95% CI）。Criteo 由处理比例不同的子实验拼接，处理比例随 X 变化，
    因此触达人群内的增量用交叉拟合 e(X) 加权的组间差（未加权组间差会把全量 ATE 从约 0.77 pp 抬高到约 1.03 pp）。
-B. Criteo 单位经济敏感性 V×C：冠军 τ̂ 在 Valid 上分箱 + PAVA 校准为真实 uplift（同样 e(X) 加权），决策规则 “V·τ̂ > C 才触达”，
+B. Criteo 单位经济敏感性 V×C：冠军 τ̂ 在 Policy Valid 上分箱 + PAVA 校准为真实 uplift（同样 e(X) 加权，02b 冻结），决策规则 “V·τ̂ > C 才触达”，
    在 Test 上实测净收益相对最优“一刀切”（全投 / 全不投）的提升。
 C. Hillstrom 多臂线性规划：v_{i,a} = margin·τ̂_{i,a} - c_a，总预算 + 单客至多一封邮件，HiGHS 精确求解；
-   与贪心、拉格朗日对偶、同预算随机投放对比；离线价值用 RCT 上的 IPW 无偏估计（相对“不发邮件”）。
+   与贪心、拉格朗日对偶、同预算随机投放（参照臂在 Policy Valid 上冻结）和同预算均匀随机投放对比；
+   离线价值用 RCT 上的 IPW 无偏估计（相对“不发邮件”）。随机策略的预算只在期望意义上满足。
 D. Hillstrom LP 的 毛利率（客单价口径）× 邮件成本 二维敏感性热力图。
 E. Criteo 全量 Test（约 280 万用户）+ 三档差异化触达成本：拉格朗日对偶二分求 λ*（触达 ⇔ V·τ̂ - (1+λ)c > 0），
    报告预算贴合误差、耗时，与“等成本排序”的净收益对比；子样本上与 HiGHS 精确 LP 交叉验证。
-F. 24 时段在线 Pacing 仿真：Valid 作“前一日”校准静态 λ0 与目标消耗曲线，Test 作当日（流量比预测多 25%），
+F. 24 时段在线 Pacing 仿真：Policy Valid 作“前一日”校准静态 λ0 与目标消耗曲线，Test 作当日（流量比预测多 25%），
    对比静态 λ0 / 在线对偶梯度 / PID / 全知 λ*（上界）的预算达成率、耗尽时段与实测增量。
 所有成本、客单价与仿真构造假设都来自 configs/config.yaml。
 """
@@ -33,6 +34,8 @@ from src.optimization.budget_allocator import (apply_calibration, apply_calibrat
                                                calibrate_by_bins, greedy_allocation,
                                                ipw_policy_uplift, lagrangian_allocation, policy_matrix,
                                                single_arm_frontier, solve_lp_allocation)
+from src.policy.evaluation import load_hillstrom_scored, load_scored
+from src.policy.registry import require_frozen
 from src.utils.config import context_from_cli
 from src.utils.plotting import ARM_COLORS, DIV_CMAP, INK, MUTED, RANDOM_GRAY, color, label, plt, save
 from src.utils.reproducibility import Timer, load_json, track_stage
@@ -102,7 +105,7 @@ def plot_heat(mat: pd.DataFrame, annot: pd.DataFrame | None, path: Path, title: 
 # ---------------------------------------------------------------- C / D：Hillstrom LP
 def hillstrom_inputs(ctx, split: str):
     H, B = ctx.cfg["data"]["hillstrom"], ctx.cfg["budget"]["hillstrom"]
-    hp = pd.read_parquet(ctx.processed / f"hillstrom_preds_{split}.parquet")
+    hp = load_hillstrom_scored(ctx, split)
     arm_names = [k for k, v in sorted(H["arms"].items(), key=lambda kv: kv[1]) if v > 0]
     arm_ids = [H["arms"][a] for a in arm_names]
     tau = hp[[f"tau_{a}" for a in arm_ids]].to_numpy()
@@ -126,7 +129,7 @@ def evaluate_alloc(x: np.ndarray, hp: pd.DataFrame, costs: np.ndarray, margin: f
 ctx_outcome = "spend"
 
 
-def run_hillstrom_lp(ctx) -> tuple[dict, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def run_hillstrom_lp(ctx, ref_arm: str) -> tuple[dict, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     global ctx_outcome
     B = ctx.cfg["budget"]["hillstrom"]
     ctx_outcome = B["outcome"]
@@ -138,9 +141,14 @@ def run_hillstrom_lp(ctx) -> tuple[dict, pd.DataFrame, pd.DataFrame, pd.DataFram
     rng = np.random.default_rng(ctx.seed)
     arm = hp["arm"].to_numpy()
     reward_all = m * hp[ctx_outcome].to_numpy() - np.r_[0.0, costs][arm]
-    # 各臂的平均实测净收益（RCT），供“同预算随机投放”挑选更优的那一臂
+    # Test 上各臂的实测净收益只作报告；“同预算随机投放”的参照臂已在 Policy Valid 上冻结
     arm_net = {j: float(reward_all[arm == j + 1].mean() - reward_all[arm == 0].mean()) for j in range(len(costs))}
-    best_arm = max(arm_net, key=arm_net.get)
+    best_arm = arm_names.index(ref_arm)
+    from src.metrics.uplift_metrics import compute_qini_coefficient
+    qini_test = {}
+    for j, a in enumerate(arm_names):
+        m = np.isin(arm, [0, j + 1])
+        qini_test[a] = compute_qini_coefficient(hp[ctx_outcome].to_numpy()[m], (arm[m] == j + 1).astype(float), tau[m, j])
     for frac in B["budget_fracs"]:
         budget = frac * N * costs.max()
         with Timer() as tl:
@@ -149,8 +157,10 @@ def run_hillstrom_lp(ctx) -> tuple[dict, pd.DataFrame, pd.DataFrame, pd.DataFram
         lg = lagrangian_allocation(values, costs, budget)
         xr = np.zeros_like(values)
         xr[:, best_arm] = min(1.0, budget / (N * costs[best_arm]))
+        xu = np.full_like(values, min(1.0, budget / (N * costs.mean())) / len(costs))   # 每人以相同概率收到任一邮件
         for name, x, obj in (("lp", lp.x, lp.objective), ("greedy", gr.x, gr.objective),
-                             ("lagrangian", lg.x, lg.objective), ("random_same_budget", xr, float((values * xr).sum()))):
+                             ("lagrangian", lg.x, lg.objective), ("random_same_budget", xr, float((values * xr).sum())),
+                             ("uniform_random_same_budget", xu, float((values * xu).sum()))):
             ev = evaluate_alloc(x, hp, costs, m, arm_probs)
             rows.append({"budget_frac": frac, "budget": budget, "policy": name, "predicted_objective": obj,
                          **{k: v for k, v in ev.items() if k != "arm_mix"},
@@ -177,7 +187,9 @@ def run_hillstrom_lp(ctx) -> tuple[dict, pd.DataFrame, pd.DataFrame, pd.DataFram
     lp_vs = tab.pivot(index="budget_frac", columns="policy", values="predicted_objective")
     summary = {"margin": m, "arm_costs": dict(zip(arm_names, costs.tolist())), "n_test_customers": N,
                "arm_probs": arm_probs.tolist(), "outcome": ctx_outcome, "arm_observed_net_uplift_per_customer": {arm_names[j]: v for j, v in arm_net.items()},
-               "random_policy_arm": arm_names[best_arm], "blanket_policies": blankets,
+               "random_policy_arm": arm_names[best_arm], "random_policy_arm_rule": "02b 冻结：Policy Valid 上实测净收益最高的臂",
+               "random_policies_budget": "随机策略的支出按期望满足预算（逐人随机，实际支出有抽样波动）",
+               "test_qini_spend": qini_test, "blanket_policies": blankets,
                "lp_ge_greedy_all_budgets": bool((lp_vs["lp"] >= lp_vs["greedy"] - 1e-9).all()),
                "lp_minus_greedy_objective": (lp_vs["lp"] - lp_vs["greedy"]).to_dict(),
                "lp_minus_lagrangian_objective": (lp_vs["lp"] - lp_vs["lagrangian"]).to_dict()}
@@ -237,17 +249,16 @@ def lp_single_arm(values: np.ndarray, costs: np.ndarray, budget: float) -> tuple
     return float(-res.fun), tm.seconds
 
 
-def run_dual_and_pacing(ctx, pt: pd.DataFrame, pv: pd.DataFrame, champ: str, e_te: np.ndarray) -> tuple[dict, dict]:
+def run_dual_and_pacing(ctx, pt: pd.DataFrame, pv: pd.DataFrame, champ: str, e_te: np.ndarray, D: dict) -> tuple[dict, dict]:
     P, tgt = ctx.cfg["pacing"], ctx.cfg["target"]
     V = float(P["value_per_visit"])
     y, t = pt[tgt].to_numpy().astype(float), pt["treatment"].to_numpy().astype(float)
-    # 校准（只用 Valid）：分箱 + PAVA 的加权实测 uplift，分段线性插值得到细粒度价值；成本档切点同样取自 Valid
-    cuts, vals = calibrate_by_bins(pv[champ].to_numpy(), pv[tgt].to_numpy().astype(float),
-                                   pv["treatment"].to_numpy().astype(float), e_valid=pv["e_hat"].to_numpy())
-    centers = bin_centers(pv[champ].to_numpy(), cuts)
+    # 校准（02b 在 Policy Valid 上冻结）：分箱 + PAVA 的加权实测 uplift，分段线性插值得到细粒度价值；成本档切点同样冻结
+    cal = D["calibration"]
+    centers, vals = np.asarray(cal["centers"], dtype=float), np.asarray(cal["center_values"], dtype=float)
     v_te = V * apply_calibration_smooth(pt[champ].to_numpy(), centers, vals)
     v_va = V * apply_calibration_smooth(pv[champ].to_numpy(), centers, vals)
-    tq = np.quantile(pv["response"].to_numpy(), [1 / 3, 2 / 3])
+    tq = np.asarray(D["cost_tier_cuts_response_score"])
     tiers = np.asarray(P["cost_tiers"], dtype=float)
     c_te = tiers[np.searchsorted(tq, pt["response"].to_numpy(), side="right")]
     c_va = tiers[np.searchsorted(tq, pv["response"].to_numpy(), side="right")]
@@ -342,12 +353,12 @@ def main() -> None:
     tgt = cfg["target"]
     Bc = cfg["budget"]["criteo"]
     with track_stage("05_budget_optimization", ctx.run_meta) as info:
-        ev = load_json(ctx.artifacts / "evaluation_summary.json")
-        champ = ev[tgt]["champion"]
-        pt = pd.read_parquet(ctx.processed / f"preds_{tgt}_test.parquet")
-        pv = pd.read_parquet(ctx.processed / f"preds_{tgt}_valid.parquet")
+        D = require_frozen(ctx)["decisions"]
+        champ = D["model"]
+        pt = load_scored(ctx, tgt, "test")
+        pv = pd.read_parquet(ctx.processed / f"preds_{tgt}_policy_valid.parquet", columns=["row_id", champ, "response"])  # 只用得分，不读标签
         y, t = pt[tgt].to_numpy().astype(float), pt["treatment"].to_numpy().astype(float)
-        e_te, e_va = pt["e_hat"].to_numpy(), pv["e_hat"].to_numpy()      # 02 中交叉拟合的 e(X)（Train 拟合）
+        e_te = pt["e_hat"].to_numpy()                                     # 02 中交叉拟合的 e(X)（Train 拟合）
         rnd = np.random.default_rng(ctx.seed).random(len(y))
         order = ["random", "response", champ]
         scores = {"random": rnd, "response": pt["response"].to_numpy(), champ: pt[champ].to_numpy()}
@@ -361,11 +372,10 @@ def main() -> None:
                                .to_dict(orient="records") for p in order}
         plot_frontier(fr, order, ctx.artifacts / "budget_frontier_criteo.png", Bc["value_per_visit"], Bc["cost_per_user"])
         with Timer() as tm_pace:
-            dual_static, pacing = run_dual_and_pacing(ctx, pt, pv, champ, e_te)
+            dual_static, pacing = run_dual_and_pacing(ctx, pt, pv, champ, e_te, D)
         plot_pacing(pacing, ctx.artifacts / "online_pacing_simulation.png")
 
-        cuts, vals = calibrate_by_bins(pv[champ].to_numpy(), pv[tgt].to_numpy().astype(float),
-                                       pv["treatment"].to_numpy().astype(float), e_valid=e_va)
+        cuts, vals = np.asarray(D["calibration"]["bin_cuts"]), np.asarray(D["calibration"]["values"])
         tau_cal = apply_calibration(pt[champ].to_numpy(), cuts, vals)
         sens = criteo_sensitivity(y, t, tau_cal, Bc["value_grid"], Bc["cost_grid"], e_te)
         sens.to_csv(ctx.artifacts / "sensitivity_criteo_value_cost.csv", index=False)
@@ -375,7 +385,7 @@ def main() -> None:
                   f"Criteo: net gain of 'treat if V·τ̂ > C' vs best blanket ({label(champ)})",
                   "Cost per targeted user C", "Value per incremental visit V", "Net gain per 1,000 users (test)")
 
-        lp_sum, lp_tab, lp_sens, _ = run_hillstrom_lp(ctx)
+        lp_sum, lp_tab, lp_sens, _ = run_hillstrom_lp(ctx, D["hillstrom"]["reference_arm"])
         lp_tab.to_csv(ctx.artifacts / "lp_allocation_hillstrom.csv", index=False)
         lp_sens.to_csv(ctx.artifacts / "sensitivity_hillstrom_lp.csv", index=False)
         arm_names = list(lp_sum["arm_costs"])
@@ -390,7 +400,7 @@ def main() -> None:
             "estimator": "触达人群内 e(X) 加权、各臂自归一化的组间差 × 触达人数；并列得分按比例分摊；V×C 的 Valid 校准与 ATE 同样加权",
             "assumptions": {"value_per_visit": Bc["value_per_visit"], "cost_per_user": Bc["cost_per_user"]},
             "frontier": frontier_json, "best_budget_by_net_value": best,
-            "calibration": {"fit_on": "valid", "bin_cuts": cuts.tolist(), "calibrated_uplift": vals.tolist()},
+            "calibration": {"fit_on": "policy_valid", "bin_cuts": cuts.tolist(), "calibrated_uplift": vals.tolist()},
             "sensitivity": sens.to_dict(orient="records"),
             "sensitivity_gain_nonnegative_share": float((sens["gain_vs_best_blanket_per_1k"] >= -1e-9).mean())},
             "hillstrom_lp": lp_sum | {"table": lp_tab.to_dict(orient="records"), "sensitivity": lp_sens.to_dict(orient="records")},

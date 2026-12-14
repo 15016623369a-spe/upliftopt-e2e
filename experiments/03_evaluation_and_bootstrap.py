@@ -1,6 +1,6 @@
 """阶段 3：手写 Qini / AUUC / Uplift@K、10 分位单调性检验与配对 Bootstrap 显著性对比。
 
-- 冠军模型只按 Valid 上的 Qini 选择（不偷看 Test），Test 只做最终评估；
+- 冠军模型由 02b 在 Model Valid 上选定并冻结；本阶段先校验冻结策略与输入指纹，之后才读取 Test 标签；
 - 所有模型共用同一组 Bootstrap 重抽样（配对），给出 95% CI、冠军 vs 其余模型的差值 CI、双侧 p 值与 Holm 校正；
 - 口径：排序类指标（Qini / AUUC）沿用标准的未加权定义作为主口径，并给出 e(X) 加权 Qini 作稳健性检验；
   效应量类指标（Uplift@K、10 分位表、Bootstrap 的 Uplift@20%）一律用交叉拟合 e(X) 加权的自归一化组间差——
@@ -22,6 +22,8 @@ import pandas as pd
 from src.metrics.uplift_metrics import (QINI, bootstrap_samples, compute_auuc, compute_decile_table,
                                         compute_qini_coefficient, compute_qini_curve, compute_uplift_at_k,
                                         holm_adjust, paired_summary, percentile_ci, spearman_corr, uplift_at)
+from src.policy.evaluation import load_scored
+from src.policy.registry import require_frozen
 from src.utils.config import context_from_cli
 from src.utils.plotting import INK, MUTED, RANDOM_GRAY, color, label, plt, save
 from src.utils.reproducibility import Timer, track_stage
@@ -161,20 +163,20 @@ def plot_forest(boot: dict, boot_conv: dict | None, models: list[str], champion:
     ax.set_title(f"ΔQini: {label(champion)} minus model (paired)", fontsize=9.5)
     ax.grid(axis="y", visible=False)
     axes[0].set_yticks(y, [label(m) + (" ★" if m == champion else "") for m in models])
-    fig.suptitle("Paired bootstrap 95% CIs on the test set (★ = champion chosen on validation Qini)", x=0.01, ha="left", fontsize=11)
+    fig.suptitle("Paired bootstrap 95% CIs on the test set (★ = champion frozen on model-valid Qini)", x=0.01, ha="left", fontsize=11)
     save(fig, path)
 
 
 # ---------------------------------------------------------------- 主流程
-def run_target(ctx, target: str, planned_extra: list[tuple[str, str]]) -> tuple[dict, dict, pd.DataFrame, pd.DataFrame, list[str]]:
+def run_target(ctx, target: str, champion: str, planned_extra: list[tuple[str, str]]
+               ) -> tuple[dict, dict, pd.DataFrame, pd.DataFrame, list[str]]:
     cfg = ctx.cfg
-    pv = pd.read_parquet(ctx.processed / f"preds_{target}_valid.parquet")
-    pt = pd.read_parquet(ctx.processed / f"preds_{target}_test.parquet")
+    pv = load_scored(ctx, target, "model_valid")
+    pt = load_scored(ctx, target, "test")
     models = [m for m in ALL_MODELS if m in pt.columns]
     yv, tv = pv[target].to_numpy().astype(float), pv["treatment"].to_numpy()
     y, t = pt[target].to_numpy().astype(float), pt["treatment"].to_numpy()
-    valid_qini = {m: compute_qini_coefficient(yv, tv, pv[m].to_numpy()) for m in models}
-    champion = max((m for m in models if m != "response"), key=lambda m: valid_qini[m])
+    valid_qini = {m: compute_qini_coefficient(yv, tv, pv[m].to_numpy()) for m in models}   # 只作展示，冠军已冻结
     scores = {m: pt[m].to_numpy() for m in models}
     e = pt["e_hat"].to_numpy()                      # 02 中交叉拟合并裁剪的 e(X)
     res, dec, uk = evaluate_models(y, t, scores, cfg, e)
@@ -185,7 +187,7 @@ def run_target(ctx, target: str, planned_extra: list[tuple[str, str]]) -> tuple[
     robust = {m: compute_qini_coefficient(y, t, scores[m], weights=w) for m in models}
     rank_plain = [res[m]["qini"] for m in models]
     rank_w = [robust[m] for m in models]
-    out = {"models": models, "champion": champion, "champion_rule": "max Valid Qini among uplift models",
+    out = {"models": models, "champion": champion, "champion_rule": "02b 冻结：Model Valid 上 Qini 最高的候选",
            "valid_qini": valid_qini, "test": res,
            "bootstrap": {k: v for k, v in boot.items() if k != "_samples"},
            "robustness_ipw_weighted_qini": {"qini": robust, "spearman_vs_unweighted": spearman_corr(rank_plain, rank_w),
@@ -200,9 +202,10 @@ def main() -> None:
     cfg = ctx.cfg
     tgt, sec = cfg["target"], cfg["secondary_target"]
     with track_stage("03_evaluation_and_bootstrap", ctx.run_meta) as info:
-        out_p, boot_p, dec_p, uk_p, models = run_target(ctx, tgt, [])
+        D = require_frozen(ctx)["decisions"]
+        out_p, boot_p, dec_p, uk_p, models = run_target(ctx, tgt, D["model"], [])
         print(f"[{tgt}] champion={out_p['champion']}  bootstrap {boot_p['seconds']}s", flush=True)
-        out_s, boot_s, dec_s, uk_s, models_s = run_target(ctx, sec, [(out_p["champion"], "t_learner")])
+        out_s, boot_s, dec_s, uk_s, models_s = run_target(ctx, sec, D["secondary"]["model"], [(out_p["champion"], "t_learner")])
         print(f"[{sec}] champion={out_s['champion']}", flush=True)
         summary = {"primary_target": tgt, "secondary_target": sec, tgt: out_p, sec: out_s,
                    "metric_definitions": {
@@ -235,7 +238,7 @@ def main() -> None:
         pd.concat([dec_p.assign(target=tgt), dec_s.assign(target=sec)]).to_csv(ctx.artifacts / "decile_tables.csv", index=False)
         pd.concat([uk_p.assign(target=tgt), uk_s.assign(target=sec)]).to_csv(ctx.artifacts / "uplift_at_k.csv", index=False)
 
-        pt = pd.read_parquet(ctx.processed / f"preds_{tgt}_test.parquet")
+        pt = load_scored(ctx, tgt, "test")
         y, t = pt[tgt].to_numpy().astype(float), pt["treatment"].to_numpy()
         plot_curves(y, t, {m: pt[m].to_numpy() for m in models}, ctx.artifacts / "qini_auuc_curves_test.png", tgt)
         plot_deciles(dec_p, models, out_p["test"], ctx.artifacts / "uplift_deciles_test.png", tgt)

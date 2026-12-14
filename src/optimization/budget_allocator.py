@@ -195,14 +195,14 @@ def calibrate_by_bins(score_valid: np.ndarray, y_valid: np.ndarray, t_valid: np.
             w[k] = 1.0 / (y_valid[tk].var(ddof=1) / tk.sum() + y_valid[ck].var(ddof=1) / ck.sum() + 1e-12)
         else:
             raw[k], se = weighted_group_diff(y_valid, t_valid, (b == k).astype(float), e_valid)
-            w[k] = 1.0 / (se ** 2 + 1e-12)
+            w[k] = 1.0 / (se ** 2 + 1e-12) if np.isfinite(se) else 1e-12   # 空箱（大面积并列时可能出现）几乎不占权重
     return qs, pava(raw, w)
 
 
 def bin_centers(score_valid: np.ndarray, cuts: np.ndarray) -> np.ndarray:
     """每个校准分箱内 Valid 预测分的中位数（供分段线性插值）。"""
     b = np.searchsorted(cuts, score_valid, side="right")
-    return np.array([np.median(score_valid[b == k]) for k in range(len(cuts) + 1)])
+    return np.array([np.median(score_valid[b == k]) if (b == k).any() else np.nan for k in range(len(cuts) + 1)])
 
 
 def apply_calibration_smooth(score: np.ndarray, centers: np.ndarray, vals: np.ndarray) -> np.ndarray:

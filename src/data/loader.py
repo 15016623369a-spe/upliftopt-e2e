@@ -2,6 +2,8 @@
 
 - Criteo 原始 csv.gz 首次读取后缓存为全量 Parquet（float32 特征 + int8 标志位），之后秒级加载。
 - smoke / dev 按 (treatment, visit, conversion) 联合分层抽样，保证处理比例与两种结果率与全量一致。
+- 解析后、任何排序或抽样前生成稳定行标识 row_id = 原始文件中的行序号（数据版本记录在切分清单中）。
+  row_id 只用于审计与对齐，属于 causal_guard 的 id_like 封禁列，永不入模；它不能证明两个匿名样本来自不同自然人。
 """
 from __future__ import annotations
 
@@ -70,10 +72,14 @@ def load_criteo(ctx: RunContext) -> tuple[pd.DataFrame, dict]:
     if ctx.sources["criteo"] == "synthetic":
         df = make_synthetic_criteo(n_rows or 50000, seed=ctx.seed)
         df.attrs.clear()
-        return df, {"source": "synthetic", "n_population": len(df), "n_loaded": len(df), "sampling_ratio": 1.0}
+        df.insert(0, "row_id", np.arange(len(df), dtype=np.int64))
+        return df, {"source": "synthetic", "data_version": f"synthetic-seed{ctx.seed}", "n_population": len(df),
+                    "n_loaded": len(df), "sampling_ratio": 1.0}
     df = pd.read_parquet(build_criteo_cache(ctx))
+    df.insert(0, "row_id", np.arange(len(df), dtype=np.int64))      # 原始行序号，在任何抽样 / 切分之前生成
     n_pop = len(df)
-    meta = {"source": "real", "raw_file": cfg["data"]["criteo"]["raw_file"], "n_population": n_pop}
+    meta = {"source": "real", "raw_file": cfg["data"]["criteo"]["raw_file"], "n_population": n_pop,
+            "data_version": f"criteo-uplift-v2.1:{cfg['data']['criteo']['sha256'][:12]}"}
     if n_rows is None:
         if n_pop != cfg["data"]["criteo"]["expected_rows"]:
             raise ValueError(f"全量行数 {n_pop} 与官方 {cfg['data']['criteo']['expected_rows']} 不一致")
@@ -125,6 +131,7 @@ def load_hillstrom(ctx: RunContext) -> tuple[pd.DataFrame, list[str], dict]:
         for lv in levels:
             df[f"{col}_{lv.lower()}"] = (raw[col] == lv).astype(float)
     features = list(df.columns)
+    df.insert(0, "row_id", np.arange(len(df), dtype=np.int64))
     df["arm"] = raw["segment"].map(arms).astype(int)
     for c in ("visit", "conversion"):
         df[c] = raw[c].astype(int)
