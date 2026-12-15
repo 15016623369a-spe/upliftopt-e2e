@@ -1,0 +1,52 @@
+{
+  "analysis": "monetary",
+  "mode": "full",
+  "parent_run_id": "full-5e11790b41b1",
+  "decision_sha256": "cd0a6ca631ae6adcaa74f647061bedf0ab785e78f3b6de8ca28c0ea5f730018c",
+  "analysis_config_sha256": "764095e6f184a11b93772eb9d4f9f169d7b335f71ecc91f2a68fe7cee5fa60cc",
+  "code_sha256": "be11d26a89f6382c1e3708708143aea12d96374488843286b93837eec550f957",
+  "inputs_sha256": "ced19d0626265b93e4affe59f3914ff16af3248e5cea14132fd7b7746193b525",
+  "analysis_id": "fd62d15143dc5869",
+  "code_files": [
+    "experiments/10_monetary_budget.py",
+    "src/optimization/monetary_policy.py",
+    "src/optimization/pacing.py",
+    "src/causal/policy_gap.py",
+    "src/causal/policy_value.py",
+    "src/policy/analysis.py"
+  ],
+  "input_files": [
+    "criteo_test.parquet",
+    "preds_visit_test.parquet"
+  ],
+  "outputs": {
+    "monetary_policy.csv": {
+      "bytes": 47272,
+      "sha256": "e3b8b70cbf4504a6fc6edfff4c7cee61d774c5daa3b71eae27cb55c2b0d43728"
+    },
+    "monetary_pairs.csv": {
+      "bytes": 51082,
+      "sha256": "862a7121654ec71213fcf5777fee72e522989ae3a6e4b2183e2a04bbb1045bbc"
+    },
+    "cost_diagnostics.csv": {
+      "bytes": 2187,
+      "sha256": "0db86bf8fe8818a6d9f390123c044198d1ea5d687ff34c7b643b02c36257adcb"
+    },
+    "value_sensitivity.csv": {
+      "bytes": 114693,
+      "sha256": "fc46bce62db85490cd9ba79eef3cc9f6c29f5395752e1bdafe3b2a780570ed49"
+    },
+    "monetary_summary.json": {
+      "bytes": 8888,
+      "sha256": "085335622b9f1b6aa66a460712e9f4e030b2c59c9bb3a442f56b254445fd78df"
+    },
+    "net_profit_by_budget.png": {
+      "bytes": 189457,
+      "sha256": "79b2ce15328f3b3fed400450f6b337a86d9f7861abf303c9d2a0610636f94146"
+    }
+  },
+  "data_sources": {
+    "criteo": "real",
+    "hillstrom": "real"
+  }
+}

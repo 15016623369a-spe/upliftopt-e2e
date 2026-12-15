@@ -68,10 +68,69 @@ def test_cost_scenarios_share_margins_and_have_intended_direction():
     assert not np.array_equal(C["independent_42"], C["independent_123"])
     perm = np.random.default_rng(1).permutation(len(r))                      # 同一行标识在任意行序下得到相同成本
     cuts = list(np.quantile(r, [1 / 3, 2 / 3]))
-    Cp = cost_scenarios(r[perm], cuts, [15, 20, 30], 20, rid[perm], ["negative", "positive"], [], 42)
-    assert np.array_equal(Cp["negative"], C["negative"][perm]) and np.array_equal(Cp["positive"], C["positive"][perm])
+    Cp = cost_scenarios(r[perm], cuts, [15, 20, 30], 20, rid[perm], CFG["cost_scenarios"], CFG["random_cost_seeds"], 42)
+    assert list(Cp) == list(C) and all(np.array_equal(Cp[k], C[k][perm]) for k in C)
     with pytest.raises(ValueError, match="未知成本场景"):
         cost_scenarios(r, cuts, [15, 20, 30], 20, rid, ["weekend"], [], 42)
+
+
+def _independent_run(ids, r):
+    """从原始分数重新生成独立成本并分配，返回按 row_id 还原的（成本, 入选）。"""
+    c = cost_scenarios(r, [1 / 3, 2 / 3], [15, 20, 30], 20, ids, ["independent"], [42], 42)["independent_42"]
+    x, _ = allocate(ranking_order(rule_scores("response_per_cost", r, r, c.astype(float), 3.0), stable_keys(ids, 42)), c, budget_units(c, 30))
+    o = np.argsort(ids)
+    return c[o], x[o]
+
+
+def test_independent_cost_follows_user_not_row_position():
+    """R01：3,000 人只换行序。V2.1 的 pos[perm] 按输入位置分发成本，1,941 人成本改变、582 人入选改变；修复后都必须为 0。"""
+    rng = np.random.default_rng(42)
+    ids, r, p = np.arange(3000), rng.random(3000), rng.permutation(3000)
+    (c1, x1), (c2, x2) = _independent_run(ids, r), _independent_run(ids[p], r[p])
+    assert int((c1 != c2).sum()) == 0 and int((x1 != x2).sum()) == 0
+
+    old = lambda i, s: np.array([15, 20, 30])[np.searchsorted([1 / 3, 2 / 3], s, side="right")][np.argsort(stable_keys(i, 42), kind="stable")]  # noqa: E731
+    assert int((old(ids, r) != old(ids[p], r[p])[np.argsort(ids[p])]).sum()) == 1941      # 夹具确实能暴露原缺陷
+    assert np.array_equal(c1, old(ids, r))                                                 # 已按行标识排序的输入，数值与旧版相同
+
+
+def test_every_cell_is_row_order_invariant():
+    """R02：非连续行标识、同分、两种换序 × 5 个独立种子 × 4 类成本 × 4 档预算 × 4 种规则，每次都从原始分数重新造成本。"""
+    n, rng = 2000, np.random.default_rng(9)
+    rid = np.sort(rng.choice(10 ** 12, n, replace=False)) - 10 ** 6                        # 非连续，且含很大的值
+    r = np.round(rng.gamma(0.5, 0.1, n), 2)                                                # 大量同分
+    tau = np.round(0.3 * r + 0.02 * rng.normal(size=n), 2)
+    cuts = list(np.quantile(r, [1 / 3, 2 / 3]))
+    assert len(np.unique(r)) < n / 10
+
+    def run(p):
+        C = cost_scenarios(r[p], cuts, [15, 20, 30], 20, rid[p], CFG["cost_scenarios"], CFG["random_cost_seeds"], 42)
+        back, out = np.argsort(rid[p]), {}
+        for k, c in C.items():
+            for rule in CFG["policies"]:
+                order = ranking_order(rule_scores(rule, r[p], tau[p], c.astype(float), 3.0), stable_keys(rid[p], 42))
+                for b in CFG["budget_fractions"]:
+                    B = budget_units(c, round(b * 100))
+                    x, spent = allocate(order, c, B)
+                    assert spent <= B and spent == int(c[x == 1].sum())
+                    out[k, rule, b] = (c[back], x[back], B)
+        return out
+
+    base = run(np.arange(n))
+    assert len(base) == (3 + 5) * 4 * 4
+    for p in (rng.permutation(n), np.arange(n)[::-1]):
+        for k, (c, x, B) in run(p).items():
+            assert np.array_equal(c, base[k][0]) and np.array_equal(x, base[k][1]) and B == base[k][2], k
+
+
+def test_invalid_row_ids_rejected():
+    """R03：行标识为空、重复、非整数或长度不符都拒绝，不生成成本。"""
+    rid, r, _, _ = _pop(n=30)
+    dup, nan, none = rid.copy(), rid.astype(float), rid.astype(object)
+    dup[3], nan[3], none[3] = dup[4], np.nan, None
+    for bad in (dup, nan, none, rid[:-1], rid.reshape(-1, 1), rid.astype(str)):
+        with pytest.raises(ValueError, match="row_id"):
+            _costs(bad, r)
 
 
 def test_fixed_cost_keeps_ranking_and_selection_ignores_row_order():
@@ -165,7 +224,7 @@ def test_stage10_end_to_end_selection_unchanged_when_labels_flip(tmp_path, monke
     first = next((ctx.artifacts / "analysis").iterdir())
     p = split_path(ctx, "criteo", "test")
     d = pd.read_parquet(p)
-    d["visit"] = 1 - d["visit"]
+    d["visit"] = np.random.default_rng(0).permutation(1 - d["visit"].to_numpy())           # R03：反转并打乱结果标签
     d.to_parquet(p, index=False)
     m10.main()
     dirs = list((ctx.artifacts / "analysis").iterdir())
@@ -180,3 +239,56 @@ def test_stage10_end_to_end_selection_unchanged_when_labels_flip(tmp_path, monke
     assert ca.equals(cb) and (a["spend"] <= a["budget_cap"] + 1e-9).all()
     s = json.loads((first / "monetary_summary.json").read_text(encoding="utf-8"))
     assert s["reference"]["definition"]["budget_fraction"] == 0.30 and s["reference"]["n_users"] == len(d)
+
+
+def _tree(root):
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+def test_replay_aborts_on_missing_or_changed_inputs_and_keeps_results(tmp_path, monkeypatch):
+    """R09：缺预测、预测或切分清单被改、Test 内容被改时，复算前的核对都中止，原有分析结果逐字节不变。"""
+    import json
+
+    import pandas as pd
+
+    from scripts.check_replay_inputs import check_replay_inputs
+    from src.data.loader import split_path
+    from src.policy.analysis import AnalysisError
+    from src.policy.registry import PolicyError
+    from tests.policy_fixture import load_script, make_run
+
+    ctx = make_run(tmp_path)
+    load_script("02b_select_and_freeze").select_and_freeze(ctx)
+    m10 = load_script("10_monetary_budget")
+    ctx.args = {"config": "configs/monetary_analysis.yaml"}
+    monkeypatch.setattr(m10, "context_from_cli", lambda *a, **k: ctx)
+    m10.main()
+    aid = next((ctx.artifacts / "analysis").iterdir()).name
+    assert check_replay_inputs(ctx, aid)["analysis_id"] == aid
+    before = _tree(ctx.artifacts / "analysis")
+
+    preds, test, splits = ctx.processed / "preds_visit_test.parquet", split_path(ctx, "criteo", "test"), ctx.artifacts / "splits.json"
+    raw = {p: p.read_bytes() for p in (preds, test, splits)}
+
+    def bump(p, col):
+        d = pd.read_parquet(p)
+        d[col] = d[col].to_numpy()[::-1]
+        d.to_parquet(p, index=False)
+
+    def edit_splits():
+        s = json.loads(splits.read_text(encoding="utf-8"))
+        s["criteo"]["splits"]["test"]["n"] += 1
+        splits.write_text(json.dumps(s), encoding="utf-8")
+
+    for change, err, stops_stage10 in ((preds.unlink, AnalysisError, True), (lambda: bump(preds, "response"), PolicyError, True),
+                                       (edit_splits, PolicyError, True), (lambda: bump(test, "visit"), AnalysisError, False)):
+        change()
+        with pytest.raises(err):
+            check_replay_inputs(ctx, aid)
+        if stops_stage10:                                                    # 阶段 10 自身也会中止，不只靠预检
+            with pytest.raises(err):
+                m10.main()
+        assert _tree(ctx.artifacts / "analysis") == before
+        for p, b in raw.items():
+            p.write_bytes(b)
+    assert check_replay_inputs(ctx, aid)["analysis_id"] == aid
