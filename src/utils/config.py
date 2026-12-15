@@ -23,6 +23,8 @@ class RunContext:
     processed: Path
     sources: dict[str, str] = field(default_factory=dict)   # {"criteo": "real"|"synthetic", "hillstrom": ...}
     args: dict[str, Any] = field(default_factory=dict)      # 各脚本自定义的命令行参数
+    run_id: str | None = None                               # 冻结策略的运行编号（评估阶段由 require_frozen 设置）
+    decision_sha256: str | None = None
 
     @property
     def mcfg(self) -> dict[str, Any]:
@@ -46,6 +48,8 @@ class RunContext:
                 "target": self.cfg["target"]}
         if self.is_synthetic:
             meta["warning"] = SYNTHETIC_MARKER
+        if self.run_id:
+            meta |= {"run_id": self.run_id, "decision_sha256": self.decision_sha256}
         path = self.artifacts / name
         save_json({"_meta": meta, **obj}, path)
         return path

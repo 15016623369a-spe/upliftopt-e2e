@@ -1,0 +1,317 @@
+{
+  "parent_run_id": "full-5e11790b41b1",
+  "analysis_id": "f5d2b719803fe8bc",
+  "decision_sha256": "cd0a6ca631ae6adcaa74f647061bedf0ab785e78f3b6de8ca28c0ea5f730018c",
+  "analysis": "monetary",
+  "config": {
+    "schema_version": 1,
+    "target": "visit",
+    "parent_mode": "full",
+    "budget_basis": "total_eligible_cost",
+    "budget_fractions": [
+      0.1,
+      0.2,
+      0.3,
+      0.5
+    ],
+    "value_per_visit": 3.0,
+    "cost_unit": 0.001,
+    "fixed_cost_units": 20,
+    "tier_cost_units": [
+      15,
+      20,
+      30
+    ],
+    "cost_scenarios": [
+      "fixed",
+      "independent",
+      "positive",
+      "negative"
+    ],
+    "policies": [
+      "response",
+      "uplift",
+      "response_per_cost",
+      "uplift_per_cost"
+    ],
+    "random_cost_seeds": [
+      42,
+      123,
+      2026,
+      3407,
+      9527
+    ],
+    "tie_seed": 42,
+    "primary_scenario": {
+      "cost": "independent",
+      "budget_fraction": 0.3,
+      "policy_a": "response_per_cost",
+      "policy_b": "uplift_per_cost",
+      "outcome": "incremental_net_profit_difference",
+      "estimator": "dr",
+      "aggregate": "mean_over_cost_seeds"
+    },
+    "secondary_value_grid": [
+      1.5,
+      3.0,
+      6.0
+    ],
+    "bootstrap_probe_reps": 50,
+    "bootstrap_reps": 2000,
+    "bootstrap_max_minutes": 60,
+    "bootstrap_min_reps": 500
+  },
+  "config_sha256": "764095e6f184a11b93772eb9d4f9f169d7b335f71ecc91f2a68fe7cee5fa60cc",
+  "reference": {
+    "definition": {
+      "cost": "independent",
+      "budget_fraction": 0.3,
+      "policy_a": "response_per_cost",
+      "policy_b": "uplift_per_cost",
+      "outcome": "incremental_net_profit_difference",
+      "estimator": "dr",
+      "aggregate": "mean_over_cost_seeds"
+    },
+    "value_per_visit": 3.0,
+    "n_users": 2795919,
+    "cost_seeds": [
+      42,
+      123,
+      2026,
+      3407,
+      9527
+    ],
+    "d_net_profit": 349.41080677156833,
+    "d_net_profit_per_1k": 0.12497172012907681,
+    "d_visits": 116.46926892385648,
+    "d_spend": -0.0030000000000086403,
+    "batch_bootstrap": {
+      "n_boot": 2000,
+      "ci": [
+        -1402.0805734427124,
+        2115.7480073295396
+      ],
+      "ci_per_1k": [
+        -0.501473960240877,
+        0.7567272182525816
+      ],
+      "d_visits_ci": [
+        -467.36085781423736,
+        705.2502857765131
+      ],
+      "d_spend_ci": [
+        -0.005000000000291038,
+        0.005000000000291038
+      ],
+      "p_value": 0.6956521739130435,
+      "covers_zero": true,
+      "ci_mc_halfwidth": 118.96048268543609,
+      "scope": "用户有放回抽样；A/B 与 5 个成本场景共享抽样；每轮重算总成本、资金上限与选择边界；nuisance 与成本向量固定"
+    },
+    "fixed_list_ci": [
+      -1356.57944619418,
+      2055.4010597373167
+    ],
+    "fixed_list_se": 870.4191844454193,
+    "cost_seed_range": [
+      -33.07502393972254,
+      661.3119529808314
+    ],
+    "per_seed": [
+      {
+        "cost_seed": 42,
+        "d_net_profit": 517.0892558234182,
+        "d_visits": 172.3647519411394,
+        "d_spend": 0.0049999999999954525
+      },
+      {
+        "cost_seed": 123,
+        "d_net_profit": 661.3119529808314,
+        "d_visits": 220.43565099361047,
+        "d_spend": -0.0049999999999954525
+      },
+      {
+        "cost_seed": 2026,
+        "d_net_profit": 305.93582873332446,
+        "d_visits": 101.97527624444149,
+        "d_spend": -0.009999999999990905
+      },
+      {
+        "cost_seed": 3407,
+        "d_net_profit": 295.7920202599957,
+        "d_visits": 98.59567341999855,
+        "d_spend": -0.005000000000052296
+      },
+      {
+        "cost_seed": 9527,
+        "d_net_profit": -33.07502393972254,
+        "d_visits": -11.025007979907514,
+        "d_spend": 0.0
+      }
+    ],
+    "spend_a": 18174.267,
+    "spend_b": 18174.264000000003,
+    "n_selected_a": 864871.6,
+    "n_selected_b": 877358.0
+  },
+  "family_main_pair": {
+    "fixed@10%": {
+      "d_net_profit": 7478.286646168167,
+      "se": 1281.4067249821367,
+      "ci_low": 4966.775615655757,
+      "ci_high": 9989.797676680577,
+      "p_value": 5.346964671343673e-09,
+      "p_holm": 7.485750539881142e-08,
+      "significant_holm": true
+    },
+    "fixed@20%": {
+      "d_net_profit": 1436.3315648166054,
+      "se": 1025.0384556407482,
+      "ci_low": -572.706891007819,
+      "ci_high": 3445.3700206410294,
+      "p_value": 0.161140368692696,
+      "p_holm": 1.0,
+      "significant_holm": false
+    },
+    "fixed@30%": {
+      "d_net_profit": 253.10356672263015,
+      "se": 927.8472884656122,
+      "ci_low": -1565.443701823116,
+      "ci_high": 2071.6508352683763,
+      "p_value": 0.7850178741630737,
+      "p_holm": 1.0,
+      "significant_holm": false
+    },
+    "fixed@50%": {
+      "d_net_profit": 824.8001612598173,
+      "se": 823.4265484069726,
+      "ci_low": -789.0862175319764,
+      "ci_high": 2438.686540051611,
+      "p_value": 0.3165038861423465,
+      "p_holm": 1.0,
+      "significant_holm": false
+    },
+    "independent@10%": {
+      "d_net_profit": 7071.140141514199,
+      "se": 1174.8356745078447,
+      "ci_low": 4768.504531726002,
+      "ci_high": 9373.775751302397,
+      "p_value": 1.7567861562307186e-09,
+      "p_holm": 2.635179234346078e-08,
+      "significant_holm": true
+    },
+    "independent@20%": {
+      "d_net_profit": 1369.5061144622202,
+      "se": 970.7665218215782,
+      "ci_low": -533.1613057052894,
+      "ci_high": 3272.17353462973,
+      "p_value": 0.15831917969096398,
+      "p_holm": 1.0,
+      "significant_holm": false
+    },
+    "independent@30%": {
+      "d_net_profit": 349.41080677156833,
+      "se": 870.4191844454193,
+      "ci_low": -1356.57944619418,
+      "ci_high": 2055.4010597373167,
+      "p_value": 0.6881048904575174,
+      "p_holm": 1.0,
+      "significant_holm": false
+    },
+    "independent@50%": {
+      "d_net_profit": 648.6312185315801,
+      "se": 810.4698079587852,
+      "ci_low": -939.8604156247329,
+      "ci_high": 2237.122852687893,
+      "p_value": 0.4235282614729724,
+      "p_holm": 1.0,
+      "significant_holm": false
+    },
+    "positive@10%": {
+      "d_net_profit": 11227.849667302813,
+      "se": 1321.64712021773,
+      "ci_low": 8637.468911404983,
+      "ci_high": 13818.230423200643,
+      "p_value": 1.9734403199567118e-17,
+      "p_holm": 3.157504511930739e-16,
+      "significant_holm": true
+    },
+    "positive@20%": {
+      "d_net_profit": 3910.090081731576,
+      "se": 1169.8761850875842,
+      "ci_low": 1617.1748925887969,
+      "ci_high": 6203.005270874355,
+      "p_value": 0.0008308390438840354,
+      "p_holm": 0.01080090757049246,
+      "significant_holm": true
+    },
+    "positive@30%": {
+      "d_net_profit": 289.4354366137645,
+      "se": 1023.1761640927531,
+      "ci_low": -1715.952994847876,
+      "ci_high": 2294.823868075405,
+      "p_value": 0.7772693033797008,
+      "p_holm": 1.0,
+      "significant_holm": false
+    },
+    "positive@50%": {
+      "d_net_profit": 376.98573206434867,
+      "se": 895.8820138901295,
+      "ci_low": -1378.9107495575176,
+      "ci_high": 2132.882213686215,
+      "p_value": 0.6739022886650663,
+      "p_holm": 1.0,
+      "significant_holm": false
+    },
+    "negative@10%": {
+      "d_net_profit": 3877.37064693374,
+      "se": 1167.134579271471,
+      "ci_low": 1589.8289064503479,
+      "ci_high": 6164.912387417132,
+      "p_value": 0.0008933365303025628,
+      "p_holm": 0.01080090757049246,
+      "significant_holm": true
+    },
+    "negative@20%": {
+      "d_net_profit": 299.0496763377705,
+      "se": 919.8843124727111,
+      "ci_low": -1503.8904460521326,
+      "ci_high": 2101.9897987276736,
+      "p_value": 0.7451092670121832,
+      "p_holm": 1.0,
+      "significant_holm": false
+    },
+    "negative@30%": {
+      "d_net_profit": 1076.4774454177052,
+      "se": 827.2254096381192,
+      "ci_low": -544.8545645694014,
+      "ci_high": 2697.809455404812,
+      "p_value": 0.1931520564629018,
+      "p_holm": 1.0,
+      "significant_holm": false
+    },
+    "negative@50%": {
+      "d_net_profit": 740.5540728800845,
+      "se": 786.2522074617377,
+      "ci_low": -800.4719365100361,
+      "ci_high": 2281.580082270205,
+      "p_value": 0.34625483377428434,
+      "p_holm": 1.0,
+      "significant_holm": false
+    }
+  },
+  "family_rule": "预先列出：uplift_per_cost − response_per_cost × 4 场景 × 4 预算；固定名单线性化 p 值，Holm 校正；只作敏感性",
+  "n_policy_rows": 128,
+  "same_tier_margins": true,
+  "fixed_cost_users_changed_by_cost_division": {
+    "response": 0,
+    "uplift": 0
+  },
+  "max_unspent": 0.018000000000000002,
+  "limits": [
+    "成本与单位访问价值是模拟假设，不是采购价或线上利润",
+    "这份 Test 在 V1 已被看过，本分析为回顾性，不替换 30% 人数主结果",
+    "区间跨零不代表两种规则等效",
+    "未运行可选的“校准 + 求解器 + 正收益过滤”联合方案"
+  ]
+}

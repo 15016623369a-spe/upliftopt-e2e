@@ -1,0 +1,28 @@
+# V2.1 同货币预算实验：只读扩展参数，独立于 configs/config.yaml，不进入冻结策略的 config_sha256，也不会触发重训。
+# 每一项都逐个解析，未知键、未知场景或未知规则直接报错。运行前哈希写入 analysis_manifest.json。
+schema_version: 1
+target: visit
+parent_mode: full                       # 命令行 --smoke / --dev 覆盖；程序会核对父运行确为该模式
+budget_basis: total_eligible_cost       # 资金上限 = 预算比例 × 同一场景下全员触达总成本
+budget_fractions: [0.10, 0.20, 0.30, 0.50]
+value_per_visit: 3.0
+cost_unit: 0.001                        # 最小货币单位
+fixed_cost_units: 20
+tier_cost_units: [15, 20, 30]           # 低 / 中 / 高响应三档（切点用 02b 冻结的 cost_tier_cuts_response_score）
+cost_scenarios: [fixed, independent, positive, negative]
+policies: [response, uplift, response_per_cost, uplift_per_cost]
+random_cost_seeds: [42, 123, 2026, 3407, 9527]
+tie_seed: 42
+primary_scenario:                       # 参考对照（回顾性：这份 Test 在 V1 已被看过），在运行前写定，不因结果更换
+  cost: independent
+  budget_fraction: 0.30
+  policy_a: response_per_cost
+  policy_b: uplift_per_cost
+  outcome: incremental_net_profit_difference
+  estimator: dr
+  aggregate: mean_over_cost_seeds
+secondary_value_grid: [1.5, 3.0, 6.0]
+bootstrap_probe_reps: 50                # 先测这么多轮的耗时与内存
+bootstrap_reps: 2000                    # 批次级复核轮数（每轮重算总成本、资金上限与选择边界）
+bootstrap_max_minutes: 60               # 按试跑估算超时则降到 min_reps 以上的可承受轮数，并如实记录
+bootstrap_min_reps: 500

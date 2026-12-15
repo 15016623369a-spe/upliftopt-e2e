@@ -1,12 +1,16 @@
 """阶段 2：传统响应基线 + 6 类 Uplift 方法（S / T / X / DR + IPW-TO / Causal Forest）+ PyTorch DragonNet
-在同一份数据上训练，落盘 Valid / Test 预测分。树模型底层统一为在 Valid 上调优的 LightGBM（控制变量）；
-DragonNet 按 Valid Qini 早停。Test 不参与任何拟合或早停。
+在同一份 Train 上训练。树模型底层统一为在 Model Valid 上调优的 LightGBM（控制变量）；DragonNet 按 Model Valid 上的训练损失早停（不用 Qini，避免与冠军选择共用指标）。
+Policy Valid 与 Test 不参与任何拟合、调参或早停。
+
+落盘（V2）：
+- preds_<target>_<split>.parquet（split ∈ model_valid / policy_valid / test）只含 row_id、各模型得分与交叉拟合的
+  nuisance（mu0_hat、mu1_hat、e_hat、e_raw），不含任何标签；评估时按 row_id 与切分文件中的标签合并；
+- model_training.json 记录每个切分的行标识与特征指纹；可序列化的模型另存 data/processed/<mode>/models/。
 
 另外：
 - 主目标 visit 之外，对稀疏 conversion 目标重复训练（消融，量化方差挑战）；
 - Hillstrom 多臂：每个邮件臂 vs 不发邮件各拟合一个 X-Learner（结果 = spend），供 05 的线性规划使用；
-- 增量训练：`--models dragonnet` 只训练指定模型，合并进已落盘的预测分与 model_training.json，
-  其余模型原样复用（先校验已存预测分与当前切分逐行对齐，同一切分、同一种子）。
+- 增量训练：`--models dragonnet` 只训练指定模型并合并进已落盘的预测分，先按 row_id 与特征指纹校验对齐。
 """
 from __future__ import annotations
 
@@ -17,12 +21,14 @@ from pathlib import Path
 os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import joblib
 import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score
 
 from src.data.causal_guard import guard_matrix
 from src.data.loader import load_split
+from src.data.splitter import SCORED_SPLITS
 from src.metrics.uplift_metrics import compute_qini_coefficient
 from src.models.causal_forest import CausalForestModel
 from src.models.lgbm_base import spec_from_config, tune_base_params
@@ -30,6 +36,7 @@ from src.models.meta_learners import (CrossFitNuisance, DRLearner, IPWTransforme
                                       XLearner)
 from src.models.response_baseline import ResponseModel
 from src.utils.config import context_from_cli
+from src.utils.fingerprint import array_sha256, file_sha256
 from src.utils.reproducibility import Timer, load_json, track_stage
 
 MODEL_ORDER = ["response", "s_learner", "t_learner", "x_learner", "dr_learner", "ipw_to", "causal_forest", "dragonnet"]
@@ -56,33 +63,56 @@ def score_stats(s: np.ndarray) -> dict:
             "n_unique": int(np.unique(s).size)}
 
 
-def _check_aligned(pred: pd.DataFrame, split: pd.DataFrame, name: str) -> None:
-    """增量模式下，已落盘的预测分必须与当前切分逐行对齐，否则拒绝合并。"""
-    for c in ("treatment", "visit", "conversion"):
-        if len(pred) != len(split) or not np.array_equal(pred[c].to_numpy(), split[c].to_numpy()):
-            raise RuntimeError(f"{name} 与当前切分不对齐（列 {c}），请完整重跑 02")
+def split_fingerprint(df: pd.DataFrame, X: np.ndarray) -> dict[str, str]:
+    """行标识顺序 + 特征矩阵的指纹：同长度、同标签分布的两份数据行序错位也能发现。"""
+    return {"row_id_sha256": array_sha256(df["row_id"].to_numpy(np.int64)), "features_sha256": array_sha256(X)}
 
 
-def run_target(ctx, target: str, train: pd.DataFrame, valid: pd.DataFrame, test: pd.DataFrame,
+def check_aligned(pred: pd.DataFrame, split: pd.DataFrame, X: np.ndarray, stored: dict | None, name: str) -> None:
+    """增量模式：已落盘的预测分必须与当前切分逐行对齐（row_id 顺序 + 特征指纹），否则拒绝合并。"""
+    if len(pred) != len(split) or not np.array_equal(pred["row_id"].to_numpy(), split["row_id"].to_numpy()):
+        raise RuntimeError(f"{name} 的 row_id 与当前切分不一致，请完整重跑 02")
+    if stored is None or stored != split_fingerprint(split, X):
+        raise RuntimeError(f"{name} 的特征指纹与训练时记录的不一致，请完整重跑 02")
+
+
+def save_model(ctx, target: str, name: str, model) -> dict:
+    """可序列化的模型另存（供审计 / 回放）；失败时如实标注只支持当前样本回放。"""
+    path = ctx.processed / "models" / target / f"{name}.joblib"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        joblib.dump(model, path, compress=3)
+        return {"file": f"models/{target}/{path.name}", "sha256": file_sha256(path)}
+    except Exception as exc:                              # noqa: BLE001 —— torch / econml 对象可能无法序列化
+        path.unlink(missing_ok=True)
+        return {"file": None, "replay_only": f"{type(exc).__name__}: 只支持当前样本回放"}
+
+
+def run_target(ctx, target: str, train: pd.DataFrame, scored: dict[str, pd.DataFrame],
                include_cf: bool, cf_scaling: bool, only: set[str] | None = None, prev: dict | None = None) -> dict:
     cfg = ctx.cfg
     C, F = cfg["columns"], cfg["columns"]["features"]
-    Xtr, Xva, Xte = (guard_matrix(d, F, target, C, allowed=F) for d in (train, valid, test))
+    valid = scored["model_valid"]                          # 早停 / 调参只用 Model Valid
+    Xtr = guard_matrix(train, F, target, C, allowed=F)
+    Xs = {s: guard_matrix(d, F, target, C, allowed=F) for s, d in scored.items()}
+    Xva = Xs["model_valid"]
     ttr, tva = train["treatment"].to_numpy().astype(float), valid["treatment"].to_numpy().astype(float)
     ytr, yva = train[target].to_numpy().astype(float), valid[target].to_numpy().astype(float)
     cz = cfg["causal"]
     names = [m for m in MODEL_ORDER if (only is None or m in only) and (m != "causal_forest" or include_cf)]
-    pv_path, pt_path = ctx.processed / f"preds_{target}_valid.parquet", ctx.processed / f"preds_{target}_test.parquet"
+    paths = {s: ctx.processed / f"preds_{target}_{s}.parquet" for s in SCORED_SPLITS}
+    fps = {"train": split_fingerprint(train, Xtr)} | {s: split_fingerprint(scored[s], Xs[s]) for s in SCORED_SPLITS}
 
     if only is None:
-        info: dict = {"n_train": len(ytr), "n_valid": len(yva), "n_test": len(Xte)}
+        info: dict = {"n_train": len(ytr), **{f"n_{s}": len(d) for s, d in scored.items()}, "early_stopping_split": "model_valid",
+                      "fingerprints": fps}
         with Timer() as tm:
             tune = tune_base_params(Xtr, ttr, ytr, Xva, tva, yva, spec_from_config(cfg), cfg["lgbm"]["grid"],
                                     ctx.mcfg["tune_rows"])
-        info["tuning"] = tune | {"seconds": round(tm.seconds, 2), "selected_on": "valid logloss of P(Y|X,T)"}
+        info["tuning"] = tune | {"seconds": round(tm.seconds, 2), "selected_on": "model_valid logloss of P(Y|X,T)"}
         print(f"  [{target}] tuned {tune['best_params']} best_iter={tune['best_iter']} ({tm.seconds:.0f}s)", flush=True)
     else:
-        if prev is None or not pv_path.exists():
+        if prev is None or not all(p.exists() for p in paths.values()):
             raise RuntimeError("增量训练需要已有的 model_training.json 与预测分，请先完整运行 02")
         info = dict(prev)
         tune = prev["tuning"]
@@ -93,39 +123,40 @@ def run_target(ctx, target: str, train: pd.DataFrame, valid: pd.DataFrame, test:
     if only is None or NEEDS_NUISANCE & set(names):
         nuis = CrossFitNuisance(spec, cz["n_folds"], cz["propensity"], tuple(cz["propensity_clip"]))
         nuis.fit(Xtr, ttr, ytr, Xva, tva, yva)
-        nv, nt = nuis.predict(Xva), nuis.predict(Xte)
+        npred = {s: nuis.predict(Xs[s]) for s in SCORED_SPLITS}
         info["nuisance"] = nuis.info | {
-            "propensity_auc_valid": float(roc_auc_score(tva, nv["e_raw"])),
+            "propensity_auc_valid": float(roc_auc_score(tva, npred["model_valid"]["e_raw"])),
             "propensity_auc_train_oof": float(roc_auc_score(ttr, nuis.oof["e"])),
-            "e_test_mean": float(nt["e_raw"].mean()), "e_test_min": float(nt["e_raw"].min()),
-            "e_test_max": float(nt["e_raw"].max())}
-        print(f"  [{target}] nuisance {nuis.info['seconds']:.0f}s  propensity AUC(valid)={info['nuisance']['propensity_auc_valid']:.4f}", flush=True)
+            "e_test_mean": float(npred["test"]["e_raw"].mean()), "e_test_min": float(npred["test"]["e_raw"].min()),
+            "e_test_max": float(npred["test"]["e_raw"].max())}
+        print(f"  [{target}] nuisance {nuis.info['seconds']:.0f}s  propensity AUC(model_valid)={info['nuisance']['propensity_auc_valid']:.4f}", flush=True)
+        if only is None:
+            info["nuisance_model"] = save_model(ctx, target, "nuisance", nuis)
 
     if only is None:
-        pv = pd.DataFrame({"treatment": valid["treatment"].to_numpy(), "visit": valid["visit"].to_numpy(),
-                           "conversion": valid["conversion"].to_numpy(), "e_hat": nv["e"]})
-        pt = pd.DataFrame({"treatment": test["treatment"].to_numpy(), "visit": test["visit"].to_numpy(),
-                           "conversion": test["conversion"].to_numpy(), "e_hat": nt["e"]})
+        # 预测文件不含标签：row_id + 交叉拟合 nuisance（每个目标各用自己的结果模型）
+        preds = {s: pd.DataFrame({"row_id": scored[s]["row_id"].to_numpy(), "mu0_hat": npred[s]["mu0"], "mu1_hat": npred[s]["mu1"],
+                                  "e_hat": npred[s]["e"], "e_raw": npred[s]["e_raw"]}) for s in SCORED_SPLITS}
         info["models"] = {}
     else:
-        pv, pt = pd.read_parquet(pv_path), pd.read_parquet(pt_path)
-        _check_aligned(pv, valid, pv_path.name)
-        _check_aligned(pt, test, pt_path.name)
+        preds = {s: pd.read_parquet(p) for s, p in paths.items()}
+        for s in SCORED_SPLITS:
+            check_aligned(preds[s], scored[s], Xs[s], (prev.get("fingerprints") or {}).get(s), paths[s].name)
         info["models"] = dict(info.get("models", {}))
         if nuis is None:                                   # 只有 X-Learner 预测需要 e；增量模式下沿用已存 e_hat
-            nv, nt = {"e": pv["e_hat"].to_numpy()}, {"e": pt["e_hat"].to_numpy()}
+            npred = {s: {"e": preds[s]["e_hat"].to_numpy()} for s in SCORED_SPLITS}
     models = {name: make_model(name, ctx, spec, tune["best_iter"]) for name in names}
     for name, m in models.items():
         with Timer() as tm:
             m.fit(Xtr, ttr, ytr, Xva, tva, yva, nuisance=nuis)
         with Timer() as tp:
-            if name == "x_learner":
-                sv, st = m.predict(Xva, e=nv["e"]), m.predict(Xte, e=nt["e"])
-            else:
-                sv, st = m.predict(Xva), m.predict(Xte)
-        pv[name], pt[name] = sv, st
+            out = {s: (m.predict(Xs[s], e=npred[s]["e"]) if name == "x_learner" else m.predict(Xs[s])) for s in SCORED_SPLITS}
+        for s in SCORED_SPLITS:
+            preds[s][name] = out[s]
+        sv, st = out["model_valid"], out["test"]
         mi = {"fit_seconds": round(tm.seconds, 2), "predict_seconds": round(tp.seconds, 2),
-              "valid_qini": compute_qini_coefficient(yva, tva, sv), "test_score_stats": score_stats(st)}
+              "valid_qini": compute_qini_coefficient(yva, tva, sv), "valid_split": "model_valid",
+              "test_score_stats": score_stats(st), "saved_model": save_model(ctx, target, name, m)}
         mi |= m.info if isinstance(m.info, dict) else {}
         if name == "s_learner":
             mi["treatment_split_share"] = m.treatment_split_share()
@@ -138,8 +169,8 @@ def run_target(ctx, target: str, train: pd.DataFrame, valid: pd.DataFrame, test:
         info["models"]["causal_forest"]["scaling"] = cf.time_scaling(Xtr, ttr, ytr, list(ctx.mcfg["cf_scaling"])) + [
             {"n_train": cf.info["n_train_used"], "fit_seconds": cf.info["fit_seconds"]}]
         print(f"  [{target}] causal forest scaling {info['models']['causal_forest']['scaling']}", flush=True)
-    pv.to_parquet(ctx.processed / f"preds_{target}_valid.parquet", index=False)
-    pt.to_parquet(ctx.processed / f"preds_{target}_test.parquet", index=False)
+    for s in SCORED_SPLITS:
+        preds[s].to_parquet(paths[s], index=False)
     return info
 
 
@@ -148,17 +179,18 @@ def run_hillstrom(ctx) -> dict:
     H = cfg["data"]["hillstrom"]
     hcols = H["columns"]
     out_y = cfg["budget"]["hillstrom"]["outcome"]
-    tr, va, te = (load_split(ctx, "hillstrom", s) for s in ("train", "valid", "test"))
-    feats = [c for c in tr.columns if c not in ("arm", "visit", "conversion", "spend")]
+    tr = load_split(ctx, "hillstrom", "train")
+    sc = {s: load_split(ctx, "hillstrom", s) for s in SCORED_SPLITS}
+    feats = [c for c in tr.columns if c not in ("row_id", "arm", "visit", "conversion", "spend")]
     spec = spec_from_config(cfg, H["lgbm"])
-    preds = {"valid": va[["arm", "visit", "conversion", "spend"]].copy(), "test": te[["arm", "visit", "conversion", "spend"]].copy()}
-    info: dict = {"features": feats, "outcome": out_y, "model": H["model"], "arms": {}}
-    Xva_all = guard_matrix(va, feats, out_y, hcols, allowed=feats)
-    Xte_all = guard_matrix(te, feats, out_y, hcols, allowed=feats)
+    preds = {s: pd.DataFrame({"row_id": d["row_id"].to_numpy()}) for s, d in sc.items()}   # 不含标签
+    info: dict = {"features": feats, "outcome": out_y, "model": H["model"], "early_stopping_split": "model_valid", "arms": {}}
+    X_all = {s: guard_matrix(d, feats, out_y, hcols, allowed=feats) for s, d in sc.items()}
+    va = sc["model_valid"]
     for arm_name, a in H["arms"].items():
         if a == 0:
             continue
-        sub = {k: d[d["arm"].isin([0, a])] for k, d in (("train", tr), ("valid", va), ("test", te))}
+        sub = {k: d[d["arm"].isin([0, a])] for k, d in (("train", tr), ("valid", va))}
         X = {k: guard_matrix(d, feats, out_y, hcols, allowed=feats) for k, d in sub.items()}
         t = {k: (d["arm"] == a).to_numpy().astype(float) for k, d in sub.items()}
         y = {k: d[out_y].to_numpy().astype(float) for k, d in sub.items()}
@@ -166,15 +198,13 @@ def run_hillstrom(ctx) -> dict:
             nuis = CrossFitNuisance(spec, cfg["causal"]["n_folds"], "constant", tuple(cfg["causal"]["propensity_clip"]),
                                     task="regression").fit(X["train"], t["train"], y["train"], X["valid"], t["valid"], y["valid"])
             xl = XLearner(spec).fit(X["train"], t["train"], y["train"], X["valid"], t["valid"], y["valid"], nuisance=nuis)
-        preds["valid"][f"tau_{a}"] = xl.predict(Xva_all)
-        preds["test"][f"tau_{a}"] = xl.predict(Xte_all)
+        for s in SCORED_SPLITS:
+            preds[s][f"tau_{a}"] = xl.predict(X_all[s])
         qv = compute_qini_coefficient(y["valid"], t["valid"], xl.predict(X["valid"]))
-        qt = compute_qini_coefficient(y["test"], t["test"], xl.predict(X["test"]))
         info["arms"][arm_name] = {"arm_id": a, "fit_seconds": round(tm.seconds, 2), "n_train": len(y["train"]),
-                                  "valid_qini_spend": qv, "test_qini_spend": qt,
-                                  "test_tau_mean": float(preds["test"][f"tau_{a}"].mean()),
+                                  "valid_qini_spend": qv, "test_tau_mean": float(preds["test"][f"tau_{a}"].mean()),
                                   "test_tau_std": float(preds["test"][f"tau_{a}"].std()), **xl.info}
-        print(f"  [hillstrom] {arm_name}: valid Qini(spend)={qv:.4f} test Qini={qt:.4f}", flush=True)
+        print(f"  [hillstrom] {arm_name}: model_valid Qini(spend)={qv:.4f}", flush=True)
     for s, p in preds.items():
         p.to_parquet(ctx.processed / f"hillstrom_preds_{s}.parquet", index=False)
     return info
@@ -188,14 +218,15 @@ def main() -> None:
     if only and not only <= set(MODEL_ORDER) | {"hillstrom"}:
         raise SystemExit(f"未知模型 {only - set(MODEL_ORDER)}；可选 {MODEL_ORDER}")
     prev_all = load_json(ctx.artifacts / "model_training.json") if only else {}
-    train, valid, test = (load_split(ctx, "criteo", s) for s in ("train", "valid", "test"))
+    train = load_split(ctx, "criteo", "train")
+    scored = {s: load_split(ctx, "criteo", s) for s in SCORED_SPLITS}
     out: dict = {k: v for k, v in prev_all.items() if k != "_meta"} if only else {}
-    out |= {"model_order": MODEL_ORDER, "base_learner": "树模型为 LightGBM（统一底座，Valid 早停）；DragonNet 为 PyTorch（Valid Qini 早停）"}
+    out |= {"model_order": MODEL_ORDER, "base_learner": "树模型为 LightGBM（统一底座，Model Valid 早停）；DragonNet 为 PyTorch（Model Valid 损失早停）"}
     stage = "02_baseline_vs_uplift" if only is None else f"02_baseline_vs_uplift[{','.join(sorted(only))}]"
     with track_stage(stage, ctx.run_meta) as info:
         for tgt, cf, scal in ((cfg["target"], True, True), (cfg["secondary_target"], bool(ctx.mcfg["secondary_cf"]), False)):
             print(f"== target {tgt}", flush=True)
-            out[tgt] = run_target(ctx, tgt, train, valid, test, include_cf=cf, cf_scaling=scal, only=only,
+            out[tgt] = run_target(ctx, tgt, train, scored, include_cf=cf, cf_scaling=scal, only=only,
                                   prev=prev_all.get(tgt))
         if only is None or "hillstrom" in only:
             print("== hillstrom", flush=True)

@@ -1,0 +1,256 @@
+{
+  "snapshot_id": "9eac6cb5334d7f01",
+  "kind": "baseline",
+  "mode": "dev",
+  "parent_run_id": "dev-f2e625aa2e92",
+  "files": [
+    {
+      "path": "artifacts/dev/ab_plan.json",
+      "bytes": 21009,
+      "sha256": "54f2e3bcdfe512147997fb70e24182977f60e00eead466e0ac853bd6ed864ccb"
+    },
+    {
+      "path": "artifacts/dev/ab_sample_size.csv",
+      "bytes": 1701,
+      "sha256": "4a16546786cf02757399506b2ffca50b36fccfd64d64781ce5f3cb7a50cbe91b"
+    },
+    {
+      "path": "artifacts/dev/ab_sample_size_cuped.png",
+      "bytes": 63125,
+      "sha256": "67bf73d039a39b620fb82715bf9a04836c5c6d28eb08d693a33e397ec1425476"
+    },
+    {
+      "path": "artifacts/dev/bootstrap_ci_forest.png",
+      "bytes": 87753,
+      "sha256": "9fb508111d32d721ec96082a550b3eb6326c8c8d3d62464d92766828a536780c"
+    },
+    {
+      "path": "artifacts/dev/budget_frontier_criteo.csv",
+      "bytes": 3510,
+      "sha256": "b3e8a37f0bbf33cb60740e979fe08ac2eabf5ab62a1c4e808a55838213ba78e8"
+    },
+    {
+      "path": "artifacts/dev/budget_frontier_criteo.png",
+      "bytes": 162942,
+      "sha256": "dbf292f9e389934ee29a3f9a8a85d0cee495dbc78d761913a6d7c272052046f3"
+    },
+    {
+      "path": "artifacts/dev/budget_optimization.json",
+      "bytes": 100982,
+      "sha256": "6da3cda635376c53c75364de8b6a62ce43c1d34a129be5846c1a6c8cfd32334e"
+    },
+    {
+      "path": "artifacts/dev/decile_tables.csv",
+      "bytes": 31637,
+      "sha256": "bad2e87e652389541465afc614871fb10f569de8a8118307bf72e2e5ea3e801d"
+    },
+    {
+      "path": "artifacts/dev/estimator_reconciliation.csv",
+      "bytes": 1957,
+      "sha256": "198577b3408427ebda3c41df9aee75c354f55108f502dc6077e2633f14ee4864"
+    },
+    {
+      "path": "artifacts/dev/evaluation_summary.json",
+      "bytes": 80536,
+      "sha256": "05fb96db1c7a817e3404a9653d2cbfd4d6f9fb36dbaf3cefa8433272b7356f76"
+    },
+    {
+      "path": "artifacts/dev/frozen_policy.json",
+      "bytes": 4405,
+      "sha256": "95ded87f08bf0b3b5c92c0ccddf5816b570a0b6793063ef93ae08812965710d2"
+    },
+    {
+      "path": "artifacts/dev/lp_allocation_hillstrom.csv",
+      "bytes": 5530,
+      "sha256": "38bf360be846699db661552f463aaedc645ae0b825f4201355e27f21e7532d5d"
+    },
+    {
+      "path": "artifacts/dev/lp_allocation_hillstrom.png",
+      "bytes": 97797,
+      "sha256": "f2d33b43577c13984de4e7035ca162fbe0d6f4893204e10eaf035a259f1d936e"
+    },
+    {
+      "path": "artifacts/dev/manifest.json",
+      "bytes": 9256,
+      "sha256": "2c2416fcd13a46a532c3058c26252e749953cdae4662d1a60ef8048adb076bc1"
+    },
+    {
+      "path": "artifacts/dev/model_comparison.csv",
+      "bytes": 4091,
+      "sha256": "6c04bfaebd3ac7f2ae3bae7cebea34ccde079fa0b043d1430e8fce34827864ae"
+    },
+    {
+      "path": "artifacts/dev/model_training.json",
+      "bytes": 39467,
+      "sha256": "7df03c2e1cce3996f905229ee24fee6cc3c028ead522605ad3515322b90a0d99"
+    },
+    {
+      "path": "artifacts/dev/online_pacing_simulation.png",
+      "bytes": 167628,
+      "sha256": "27893775cddd63961651b5868b1d04e52ef81b34d4edb4efea295a07562dbc8e"
+    },
+    {
+      "path": "artifacts/dev/pacing_stress.png",
+      "bytes": 68284,
+      "sha256": "92bc324c3f0105193737c8762a0855e0ee107696a36e4ac17c49b59959d96d1c"
+    },
+    {
+      "path": "artifacts/dev/pacing_trials.csv",
+      "bytes": 203277,
+      "sha256": "dc2c5439105e8e917d219242e774c615d1b0f57b14e07b5f99ca42f10f3e15a4"
+    },
+    {
+      "path": "artifacts/dev/policy/dev-f2e625aa2e92/frozen_policy.json",
+      "bytes": 4405,
+      "sha256": "95ded87f08bf0b3b5c92c0ccddf5816b570a0b6793063ef93ae08812965710d2"
+    },
+    {
+      "path": "artifacts/dev/policy/dev-f2e625aa2e92/selection_log.csv",
+      "bytes": 2819,
+      "sha256": "0fd5730885ef3a7b42f5b4925de7794b499c09265b76d5bb9fd02873bd8be92c"
+    },
+    {
+      "path": "artifacts/dev/policy_evaluation.json",
+      "bytes": 22276,
+      "sha256": "4b8b0936fe1cd348a539eaaf3f2fd9f0a18177df9be31b57c89d3e30a636ac3f"
+    },
+    {
+      "path": "artifacts/dev/policy_value.csv",
+      "bytes": 4247,
+      "sha256": "17c4e654cae6b7ed2e32cf0722528964f345bb47c641eab145ac7b4e5596d1f7"
+    },
+    {
+      "path": "artifacts/dev/policy_value_bootstrap.csv",
+      "bytes": 4275,
+      "sha256": "f5544560689948ec20db9bb1af811fa32acb6936af2672619f61e84f33dfef3d"
+    },
+    {
+      "path": "artifacts/dev/policy_value_estimators.png",
+      "bytes": 44298,
+      "sha256": "ae54583afc31aceb094676b28277f366abdd310289410786bc72479e8261ac25"
+    },
+    {
+      "path": "artifacts/dev/propensity_sensitivity.csv",
+      "bytes": 6759,
+      "sha256": "000a50fb0cf8f0778bf428f5fa6930bce9cb949bc69b3ca3b65df892c4e1e522"
+    },
+    {
+      "path": "artifacts/dev/qini_auuc_curves_test.png",
+      "bytes": 217050,
+      "sha256": "a43cb7e0eb511ee8230f9203b59e08de76aa8908a6ee45e35b1032e852ac6424"
+    },
+    {
+      "path": "artifacts/dev/rct_audit.json",
+      "bytes": 16087,
+      "sha256": "00a1a132151e86f7150adf2fbc95c0e2e2a5b8d06f119a92624c2a651ca242d3"
+    },
+    {
+      "path": "artifacts/dev/rct_balance_smd_ks.png",
+      "bytes": 47650,
+      "sha256": "15073e821ec8d2622eaf0781bac944c8ef39ffa03d74afc1c0d0b76e0ec75b42"
+    },
+    {
+      "path": "artifacts/dev/rct_itt_vs_late.png",
+      "bytes": 76398,
+      "sha256": "8350ab7699696062979fee1ae773e08dbbd4178e3a8a499e6dce5452b19fc672"
+    },
+    {
+      "path": "artifacts/dev/readme_block_preview.md",
+      "bytes": 2483,
+      "sha256": "d6c697fff1ef4c0cb5b495e5f1e433a953c59599782c2893b0c5e50e55f3e104"
+    },
+    {
+      "path": "artifacts/dev/report_preview.md",
+      "bytes": 60404,
+      "sha256": "bb9e93336167ab19c54535613a734073bf7b2fc03703a334cb27f81edcb6816c"
+    },
+    {
+      "path": "artifacts/dev/robustness.json",
+      "bytes": 12477,
+      "sha256": "2d6c1605edf2afd56bb573360956a7ce2dda7c9e6117dbd22f0af3a22f7e39b5"
+    },
+    {
+      "path": "artifacts/dev/robustness_seeds.png",
+      "bytes": 71196,
+      "sha256": "6e8dd6a5b9220da92320bddad5ce2bc608b36cc5747a6ffeacc449304b851d54"
+    },
+    {
+      "path": "artifacts/dev/run_meta.json",
+      "bytes": 2537,
+      "sha256": "fab0ff605494ff4d8951365c65334ce0b479abc7b48167810f3c9b126b5aa42d"
+    },
+    {
+      "path": "artifacts/dev/seed_summary.csv",
+      "bytes": 3715,
+      "sha256": "d9db757b7e1f014c09201c417db15f8fc7d650ae35e4117b52b8c26bdc255252"
+    },
+    {
+      "path": "artifacts/dev/segment_feature_heatmap.png",
+      "bytes": 88057,
+      "sha256": "72db0cd1072dcf4d6623177976c290a737cd7568dcd316f7390f8fcb0786c249"
+    },
+    {
+      "path": "artifacts/dev/segment_profile.json",
+      "bytes": 12181,
+      "sha256": "b5cdc82e69c64477b2a5a27ba36c2ecd5cd84f29658b56ce6eea76b84968f5d1"
+    },
+    {
+      "path": "artifacts/dev/segment_table.csv",
+      "bytes": 994,
+      "sha256": "a045fd7a522371ec6751fe1f9725d9a4fd947cd6276f81696b852af3b6f3573e"
+    },
+    {
+      "path": "artifacts/dev/segment_uplift.png",
+      "bytes": 53469,
+      "sha256": "bd68e1aab53b486a69d8a6309c878a58271c27f44f68ac536c559ccddcd3c788"
+    },
+    {
+      "path": "artifacts/dev/sensitivity_criteo_value_cost.csv",
+      "bytes": 3452,
+      "sha256": "98718741801b09a7efd53a351b64c63ba50b916adce408fa9c630dfabc97a136"
+    },
+    {
+      "path": "artifacts/dev/sensitivity_criteo_value_cost.png",
+      "bytes": 112059,
+      "sha256": "1c82870ad6e22f66fbb3118b79776e573e79badc19843b8edac36b9eb611e67c"
+    },
+    {
+      "path": "artifacts/dev/sensitivity_hillstrom_lp.csv",
+      "bytes": 2298,
+      "sha256": "9d76151c5c5ed5757b47741a552198055d95b562ec0b72695b49999b090c40f7"
+    },
+    {
+      "path": "artifacts/dev/sensitivity_hillstrom_lp.png",
+      "bytes": 107779,
+      "sha256": "2f0e9c9ea0f90551a0de2263b005f1f607ce40784c2cbb839199fe6880170e6d"
+    },
+    {
+      "path": "artifacts/dev/splits.json",
+      "bytes": 6036,
+      "sha256": "821c6e1b2088d0d012cf6a545759f5d767df83a6b61b848611d8adf9724249ac"
+    },
+    {
+      "path": "artifacts/dev/uplift_at_k.csv",
+      "bytes": 13082,
+      "sha256": "76b295bb89c7591c403ba4545bd49f687aff81a0c07ceea4e7b402eb7332d183"
+    },
+    {
+      "path": "artifacts/dev/uplift_deciles_test.png",
+      "bytes": 97377,
+      "sha256": "c714db3af4932b7d8600cafd4dc13043e2e4b7ad8a252781c72adaf0fb8fb164"
+    },
+    {
+      "path": "configs/config.yaml",
+      "bytes": 11103,
+      "sha256": "52026f21a0a514bff36c2f73e3be13a9f64caeeeb7d5eebfc7fee47dfd3de1ca"
+    }
+  ],
+  "n_files": 48,
+  "bytes": 2261850,
+  "archived_at_unix": 1797299194,
+  "git": {
+    "commit": "281b97082da45c8944191b74d6aecfdcc256af29",
+    "dirty": true
+  },
+  "decision_sha256": "a27aca2318ab28e2b2fc3fe4f629d8373cde44e3003c32c8c3ddb42e8bd662d7"
+}

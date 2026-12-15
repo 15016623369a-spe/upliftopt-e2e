@@ -6,63 +6,80 @@
       "hillstrom": "real"
     },
     "seed": 42,
-    "target": "visit"
+    "target": "visit",
+    "run_id": "dev-f2e625aa2e92",
+    "decision_sha256": "a27aca2318ab28e2b2fc3fe4f629d8373cde44e3003c32c8c3ddb42e8bd662d7"
   },
-  "champion": "dragonnet",
+  "champion": "causal_forest",
   "policy_values_ipw": {
     "treat_none": {
-      "rate": 0.039818643143174404,
-      "se": 0.0011580807710870975
+      "rate": 0.039728475655469435,
+      "se": 0.0011548323822842192
     },
     "treat_all": {
-      "rate": 0.048071788037871085,
-      "se": 0.0005165008728945339
+      "rate": 0.04809270808482034,
+      "se": 0.0005167051412297179
     },
     "response_topB": {
-      "rate": 0.04750128840046963,
-      "se": 0.0005200778227735235
+      "rate": 0.04754458788614839,
+      "se": 0.0005211898165290898
     },
     "uplift_topB": {
-      "rate": 0.04680887041636897,
-      "se": 0.0007532535353775079
+      "rate": 0.046646384378128694,
+      "se": 0.0006748371775070556
     }
   },
   "uplift_vs_response_policy": {
-    "abs": -0.0006924179841006628,
-    "se": 0.0006570645285387986,
-    "ci_low": -0.001980264460036708,
-    "ci_high": 0.0005954284918353824,
-    "relative": -0.014576825332885434
+    "abs": -0.000898203508019696,
+    "se": 0.0005393565148100869,
+    "ci_low": -0.0019553422770474662,
+    "ci_high": 0.00015893526100807433,
+    "relative": -0.018891813936226756
   },
-  "budget_scan": [
+  "primary_result": {
+    "budget_frac": 0.3,
+    "budget_source": "ab.policy_budget_frac",
+    "mode": "fixed",
+    "estimator": "hajek",
+    "p_response_policy": 0.04754458788614839,
+    "p_uplift_policy": 0.046646384378128694,
+    "abs": -0.000898203508019696,
+    "se": 0.0005393565148100869,
+    "ci_low": -0.0019553422770474662,
+    "ci_high": 0.00015893526100807433,
+    "relative": -0.018891813936226756,
+    "significant": false,
+    "direction": "non-positive"
+  },
+  "exploratory_results": [
     {
       "budget_frac": 0.1,
-      "p_response_policy": 0.04561664550884468,
-      "p_uplift_policy": 0.04632543822581263,
-      "p_uplift_policy_ht_old": 0.04716862745098038,
-      "p_response_policy_ht_old": 0.046164705882352934,
-      "abs_diff": 0.00070879271696795,
-      "se": 0.0007413981391142222,
-      "ci_low": -0.0007443476356959254,
-      "ci_high": 0.0021619330696318255,
-      "relative": 0.015538028039140256,
+      "p_response_policy": 0.04562586059296332,
+      "p_uplift_policy": 0.04608041381620866,
+      "p_uplift_policy_ht_old": 0.04673529411764706,
+      "p_response_policy_ht_old": 0.046182352941176466,
+      "abs_diff": 0.0004545532232453353,
+      "se": 0.0006640315963664075,
+      "ci_low": -0.0008469487056328234,
+      "ci_high": 0.001756055152123494,
+      "relative": 0.00996262245441216,
       "significant": false,
-      "n_per_group_for_expected": 1370392,
-      "n_per_group_for_expected_cuped": 913048,
-      "days_for_expected": 54.81568,
-      "days_for_expected_cuped": 36.52192
+      "n_per_group_for_expected": 3323934,
+      "n_per_group_for_expected_cuped": 2219642,
+      "days_for_expected": 133,
+      "days_for_expected_cuped": 89
     },
     {
       "budget_frac": 0.2,
-      "p_response_policy": 0.04768301120757984,
-      "p_uplift_policy": 0.046505162742457654,
-      "p_uplift_policy_ht_old": 0.047447058823529405,
-      "p_response_policy_ht_old": 0.04814901960784314,
-      "abs_diff": -0.001177848465122186,
-      "se": 0.000698329445142757,
-      "ci_low": -0.0025465741776019898,
-      "ci_high": 0.00019087724735761778,
-      "relative": -0.024701637654438894,
+      "p_response_policy": 0.047702801129452306,
+      "p_uplift_policy": 0.04637615827717887,
+      "p_uplift_policy_ht_old": 0.04699411764705882,
+      "p_response_policy_ht_old": 0.04816666666666667,
+      "abs_diff": -0.0013266428522734353,
+      "se": 0.0006023110273181832,
+      "ci_low": -0.0025071724658170744,
+      "ci_high": -0.00014611323872979615,
+      "relative": -0.027810585979496063,
       "significant": false,
       "n_per_group_for_expected": null,
       "n_per_group_for_expected_cuped": null,
@@ -71,15 +88,15 @@
     },
     {
       "budget_frac": 0.3,
-      "p_response_policy": 0.04750128840046963,
-      "p_uplift_policy": 0.04680887041636897,
-      "p_uplift_policy_ht_old": 0.047733333333333336,
-      "p_response_policy_ht_old": 0.047964705882352944,
-      "abs_diff": -0.0006924179841006628,
-      "se": 0.0006570645285387986,
-      "ci_low": -0.001980264460036708,
-      "ci_high": 0.0005954284918353824,
-      "relative": -0.014576825332885434,
+      "p_response_policy": 0.04754458788614839,
+      "p_uplift_policy": 0.046646384378128694,
+      "p_uplift_policy_ht_old": 0.047309803921568624,
+      "p_response_policy_ht_old": 0.0479964705882353,
+      "abs_diff": -0.000898203508019696,
+      "se": 0.0005393565148100869,
+      "ci_low": -0.0019553422770474662,
+      "ci_high": 0.00015893526100807433,
+      "relative": -0.018891813936226756,
       "significant": false,
       "n_per_group_for_expected": null,
       "n_per_group_for_expected_cuped": null,
@@ -88,15 +105,15 @@
     },
     {
       "budget_frac": 0.5,
-      "p_response_policy": 0.047898651401959834,
-      "p_uplift_policy": 0.046811902821436005,
-      "p_uplift_policy_ht_old": 0.04759411764705883,
-      "p_response_policy_ht_old": 0.04840588235294118,
-      "abs_diff": -0.0010867485805238289,
-      "se": 0.0005951445240805381,
-      "ci_low": -0.0022532318477216833,
-      "ci_high": 7.973468667402572e-05,
-      "relative": -0.022688500588543985,
+      "p_response_policy": 0.04792375800486873,
+      "p_uplift_policy": 0.047005501886732186,
+      "p_uplift_policy_ht_old": 0.04758627450980392,
+      "p_response_policy_ht_old": 0.04841176470588236,
+      "abs_diff": -0.0009182561181365415,
+      "se": 0.0004820568529687798,
+      "ci_low": -0.0018630875499553497,
+      "ci_high": 2.6575313682266938e-05,
+      "relative": -0.01916077028106295,
       "significant": false,
       "n_per_group_for_expected": null,
       "n_per_group_for_expected_cuped": null,
@@ -109,65 +126,65 @@
     "budget_frac": 0.3,
     "policies": {
       "response": {
-        "hajek_e": 0.04750128840046963,
-        "hajek_constant_p": 0.047809905064991616,
-        "ht_constant_p_old": 0.047964705882352944,
-        "increment_hajek_e": 0.007682645257295229,
-        "increment_decomposed_e": 0.007797664464185136,
-        "consistency_gap": -0.00011501920688990717,
-        "increment_frontier_05": 0.007797664464185137,
-        "level_from_frontier_05": 0.04761630760735954,
-        "gap_to_frontier_05_hajek_e": -0.00011501920688990891,
-        "gap_to_frontier_05_ht_old": 0.0003483982749934028,
-        "increment_unweighted_diff_in_means": 0.008956049933229787,
-        "gap_to_treat_all": 0.0005704996374014532,
-        "gap_to_treat_all_se": 0.0002858365037062608,
-        "share_selected_quantile_rule": 0.3,
+        "hajek_e": 0.04754458788614839,
+        "hajek_constant_p": 0.04784064671382012,
+        "ht_constant_p_old": 0.0479964705882353,
+        "increment_hajek_e": 0.007816112230678955,
+        "increment_decomposed_e": 0.007877461831768172,
+        "consistency_gap": -6.134960108921707e-05,
+        "increment_frontier_05": 0.007877461831768174,
+        "level_from_frontier_05": 0.04760593748723761,
+        "gap_to_frontier_05_hajek_e": -6.134960108922227e-05,
+        "gap_to_frontier_05_ht_old": 0.00039053310099768784,
+        "increment_unweighted_diff_in_means": 0.00898429530212185,
+        "gap_to_treat_all": 0.000548120198671953,
+        "gap_to_treat_all_se": 0.00028775666714637093,
+        "share_selected_quantile_rule": 0.30002,
         "share_selected_proportional": 0.3
       },
-      "dragonnet": {
-        "hajek_e": 0.04680887041636897,
-        "hajek_constant_p": 0.04733203448803848,
-        "ht_constant_p_old": 0.047733333333333336,
-        "increment_hajek_e": 0.006990227273194566,
-        "increment_decomposed_e": 0.006667570960651586,
-        "consistency_gap": 0.0003226563125429795,
-        "increment_frontier_05": 0.006667570960651586,
-        "level_from_frontier_05": 0.04648621410382599,
-        "gap_to_frontier_05_hajek_e": 0.0003226563125429821,
-        "gap_to_frontier_05_ht_old": 0.0012471192295073485,
-        "increment_unweighted_diff_in_means": 0.008386340791585446,
-        "gap_to_treat_all": 0.001262917621502116,
-        "gap_to_treat_all_se": 0.0006921365214819453,
-        "share_selected_quantile_rule": 0.3,
+      "causal_forest": {
+        "hajek_e": 0.046646384378128694,
+        "hajek_constant_p": 0.047014116995839406,
+        "ht_constant_p_old": 0.047309803921568624,
+        "increment_hajek_e": 0.006917908722659259,
+        "increment_decomposed_e": 0.006649569433718442,
+        "consistency_gap": 0.00026833928894081684,
+        "increment_frontier_05": 0.006649569433718443,
+        "level_from_frontier_05": 0.04637804508918788,
+        "gap_to_frontier_05_hajek_e": 0.0002683392889408151,
+        "gap_to_frontier_05_ht_old": 0.0009317588323807455,
+        "increment_unweighted_diff_in_means": 0.008026072661878436,
+        "gap_to_treat_all": 0.001446323706691649,
+        "gap_to_treat_all_se": 0.000575186823008444,
+        "share_selected_quantile_rule": 0.300065,
         "share_selected_proportional": 0.3
       }
     },
     "ate": {
       "naive_diff_in_means": 0.01034705882352941,
-      "hajek_e": 0.008253144894696682,
+      "hajek_e": 0.008364232429350908,
       "stratified_by_e_quantiles": {
-        "5": 0.009306645740076624,
-        "10": 0.0086212404991532,
-        "20": 0.008358123804483026,
-        "50": 0.008014775784075489
+        "5": 0.009380033818644051,
+        "10": 0.008572887213024726,
+        "20": 0.00836808707807166,
+        "50": 0.007916809257332957
       },
       "note": "朴素 ITT 未校正“处理比例随 X 变化”；按 e(X) 分层越细越接近 e(X) 加权估计"
     },
     "treat_none": {
-      "hajek_e": 0.039818643143174404,
+      "hajek_e": 0.039728475655469435,
       "unweighted_control_mean": 0.0382
     },
     "treat_all": {
-      "hajek_e": 0.048071788037871085,
+      "hajek_e": 0.04809270808482034,
       "unweighted_treated_mean": 0.04854705882352941
     },
     "ate_valid": {
       "naive_diff_in_means": 0.010341176470588236,
-      "hajek_e": 0.007979123537311825
+      "hajek_e": 0.008036982351834206
     },
     "assertions": {
-      "consistency_tol": 0.0005790403855435488,
+      "consistency_tol": 0.0005774161911421096,
       "consistency_tol_rule": "max(0.0002, 0.5 × SE[V(不触达)])",
       "no_sig_negative_deciles_for_champion": true,
       "passed": true
@@ -175,118 +192,393 @@
   },
   "mde_for_test_size": {
     "n_per_group": 100000,
-    "mde_abs": 0.0026650399782394696,
-    "mde_relative": 0.05610458301196565
+    "mde_abs": 0.002666193748255845,
+    "mde_relative": 0.05607775494111733
+  },
+  "planning": {
+    "p_baseline_policy_valid": 0.04745045652692897,
+    "p_baseline_test": 0.04754458788614839,
+    "min_worthwhile_rel": 0.01,
+    "min_worthwhile_note": "业务假设：低于该相对提升不足以覆盖触达与实施成本，需业务方确认",
+    "variance_scenarios": {
+      "none": 0.0,
+      "conservative": 0.16611230785098413,
+      "validation": 0.33222461570196826
+    },
+    "main": {
+      "scenario": "min_worthwhile",
+      "variance_scenario": "validation",
+      "p_baseline": 0.04745045652692897,
+      "status": "ok",
+      "mde_relative": 0.01,
+      "mde_abs": 0.0004745045652692897,
+      "n_per_group_plain": 3166231,
+      "n_per_group": 2114332,
+      "variance_reduction": 0.33222461570196826,
+      "days": 85,
+      "recommended_days": 85
+    },
+    "sequential": {
+      "n_looks": 3,
+      "alpha": 0.05,
+      "constant_C": 2.003377024938521,
+      "z_boundaries": [
+        3.4699507939097,
+        2.4536257367571928,
+        2.003377024938521
+      ],
+      "information_fractions": [
+        0.3333333333333333,
+        0.6666666666666666,
+        1.0
+      ],
+      "max_sample_inflation": 1.017948854714632,
+      "sims": 400000
+    },
+    "n_per_group_with_sequential": 2152282,
+    "ramp_schedule": {
+      "holdout_share": 0.05,
+      "definition": "experiment_share = 实验总流量 / 扣除留出后的合格流量，两组各占一半",
+      "stages": [
+        {
+          "stage": 1,
+          "experiment_share": 0.01,
+          "per_group_share": 0.005,
+          "days": 7,
+          "per_group_per_day": 2375.0,
+          "cumulative_per_group": 16625.0,
+          "cumulative_days": 7
+        },
+        {
+          "stage": 2,
+          "experiment_share": 0.05,
+          "per_group_share": 0.025,
+          "days": 7,
+          "per_group_per_day": 11875.0,
+          "cumulative_per_group": 99750.0,
+          "cumulative_days": 14
+        },
+        {
+          "stage": 3,
+          "experiment_share": 0.2,
+          "per_group_share": 0.1,
+          "days": 7,
+          "per_group_per_day": 47500.0,
+          "cumulative_per_group": 432250.0,
+          "cumulative_days": 21
+        },
+        {
+          "stage": 4,
+          "experiment_share": 0.5,
+          "per_group_share": 0.25,
+          "days": 15,
+          "per_group_per_day": 118750.0,
+          "cumulative_per_group": 2213500.0,
+          "cumulative_days": 36
+        }
+      ],
+      "total_days": 36,
+      "reaches_target": true
+    },
+    "duration_note": "未计入爬坡外的结果回收窗口、用户重复进入或节假日流量变化；按日样本假设每日合格用户互不重复"
   },
   "sample_size": [
     {
+      "scenario": "min_worthwhile",
+      "variance_scenario": "none",
+      "p_baseline": 0.04745045652692897,
+      "status": "ok",
+      "mde_relative": 0.01,
+      "mde_abs": 0.0004745045652692897,
+      "n_per_group_plain": 3166231,
+      "n_per_group": 3166231,
+      "variance_reduction": 0.0,
+      "days": 127,
+      "recommended_days": 127
+    },
+    {
+      "scenario": "min_worthwhile",
+      "variance_scenario": "conservative",
+      "p_baseline": 0.04745045652692897,
+      "status": "ok",
+      "mde_relative": 0.01,
+      "mde_abs": 0.0004745045652692897,
+      "n_per_group_plain": 3166231,
+      "n_per_group": 2640282,
+      "variance_reduction": 0.16611230785098413,
+      "days": 106,
+      "recommended_days": 106
+    },
+    {
+      "scenario": "min_worthwhile",
+      "variance_scenario": "validation",
+      "p_baseline": 0.04745045652692897,
+      "status": "ok",
+      "mde_relative": 0.01,
+      "mde_abs": 0.0004745045652692897,
+      "n_per_group_plain": 3166231,
+      "n_per_group": 2114332,
+      "variance_reduction": 0.33222461570196826,
+      "days": 85,
+      "recommended_days": 85
+    },
+    {
+      "scenario": "half_min_worthwhile",
+      "variance_scenario": "none",
+      "p_baseline": 0.04745045652692897,
+      "status": "ok",
+      "mde_relative": 0.005,
+      "mde_abs": 0.00023725228263464485,
+      "n_per_group_plain": 12634996,
+      "n_per_group": 12634996,
+      "variance_reduction": 0.0,
+      "days": 506,
+      "recommended_days": 506
+    },
+    {
+      "scenario": "half_min_worthwhile",
+      "variance_scenario": "conservative",
+      "p_baseline": 0.04745045652692897,
+      "status": "ok",
+      "mde_relative": 0.005,
+      "mde_abs": 0.00023725228263464485,
+      "n_per_group_plain": 12634996,
+      "n_per_group": 10536168,
+      "variance_reduction": 0.16611230785098413,
+      "days": 422,
+      "recommended_days": 422
+    },
+    {
+      "scenario": "half_min_worthwhile",
+      "variance_scenario": "validation",
+      "p_baseline": 0.04745045652692897,
+      "status": "ok",
+      "mde_relative": 0.005,
+      "mde_abs": 0.00023725228263464485,
+      "n_per_group_plain": 12634996,
+      "n_per_group": 8437340,
+      "variance_reduction": 0.33222461570196826,
+      "days": 338,
+      "recommended_days": 338
+    },
+    {
       "scenario": "+5%",
+      "variance_scenario": "none",
+      "p_baseline": 0.04745045652692897,
+      "status": "ok",
       "mde_relative": 0.05,
-      "p_baseline": 0.04750128840046963,
-      "p_treatment": 0.04987635282049312,
-      "n_per_group": 128895,
-      "n_per_group_cuped": 85879,
-      "sample_saving": 0.3337290042282478,
-      "days": 5.1558,
-      "days_cuped": 3.43516,
-      "recommended_days": 14,
-      "recommended_days_cuped": 14
+      "mde_abs": 0.0023725228263464485,
+      "n_per_group_plain": 129040,
+      "n_per_group": 129040,
+      "variance_reduction": 0.0,
+      "days": 6,
+      "recommended_days": 14
+    },
+    {
+      "scenario": "+5%",
+      "variance_scenario": "conservative",
+      "p_baseline": 0.04745045652692897,
+      "status": "ok",
+      "mde_relative": 0.05,
+      "mde_abs": 0.0023725228263464485,
+      "n_per_group_plain": 129040,
+      "n_per_group": 107605,
+      "variance_reduction": 0.16611230785098413,
+      "days": 5,
+      "recommended_days": 14
+    },
+    {
+      "scenario": "+5%",
+      "variance_scenario": "validation",
+      "p_baseline": 0.04745045652692897,
+      "status": "ok",
+      "mde_relative": 0.05,
+      "mde_abs": 0.0023725228263464485,
+      "n_per_group_plain": 129040,
+      "n_per_group": 86170,
+      "variance_reduction": 0.33222461570196826,
+      "days": 4,
+      "recommended_days": 14
     },
     {
       "scenario": "+10%",
+      "variance_scenario": "none",
+      "p_baseline": 0.04745045652692897,
+      "status": "ok",
       "mde_relative": 0.1,
-      "p_baseline": 0.04750128840046963,
-      "p_treatment": 0.0522514172405166,
-      "n_per_group": 32968,
-      "n_per_group_cuped": 21966,
-      "sample_saving": 0.3337175442853676,
-      "days": 1.31872,
-      "days_cuped": 0.87864,
-      "recommended_days": 14,
-      "recommended_days_cuped": 14
+      "mde_abs": 0.004745045652692897,
+      "n_per_group_plain": 33005,
+      "n_per_group": 33005,
+      "variance_reduction": 0.0,
+      "days": 2,
+      "recommended_days": 14
+    },
+    {
+      "scenario": "+10%",
+      "variance_scenario": "conservative",
+      "p_baseline": 0.04745045652692897,
+      "status": "ok",
+      "mde_relative": 0.1,
+      "mde_abs": 0.004745045652692897,
+      "n_per_group_plain": 33005,
+      "n_per_group": 27523,
+      "variance_reduction": 0.16611230785098413,
+      "days": 2,
+      "recommended_days": 14
+    },
+    {
+      "scenario": "+10%",
+      "variance_scenario": "validation",
+      "p_baseline": 0.04745045652692897,
+      "status": "ok",
+      "mde_relative": 0.1,
+      "mde_abs": 0.004745045652692897,
+      "n_per_group_plain": 33005,
+      "n_per_group": 22040,
+      "variance_reduction": 0.33222461570196826,
+      "days": 1,
+      "recommended_days": 14
     },
     {
       "scenario": "+15%",
+      "variance_scenario": "none",
+      "p_baseline": 0.04745045652692897,
+      "status": "ok",
       "mde_relative": 0.15,
-      "p_baseline": 0.04750128840046963,
-      "p_treatment": 0.05462648166054007,
-      "n_per_group": 14982,
-      "n_per_group_cuped": 9983,
-      "sample_saving": 0.33366706714724337,
-      "days": 0.59928,
-      "days_cuped": 0.39932,
-      "recommended_days": 14,
-      "recommended_days_cuped": 14
+      "mde_abs": 0.007117568479039345,
+      "n_per_group_plain": 14999,
+      "n_per_group": 14999,
+      "variance_reduction": 0.0,
+      "days": 1,
+      "recommended_days": 14
+    },
+    {
+      "scenario": "+15%",
+      "variance_scenario": "conservative",
+      "p_baseline": 0.04745045652692897,
+      "status": "ok",
+      "mde_relative": 0.15,
+      "mde_abs": 0.007117568479039345,
+      "n_per_group_plain": 14999,
+      "n_per_group": 12508,
+      "variance_reduction": 0.16611230785098413,
+      "days": 1,
+      "recommended_days": 14
+    },
+    {
+      "scenario": "+15%",
+      "variance_scenario": "validation",
+      "p_baseline": 0.04745045652692897,
+      "status": "ok",
+      "mde_relative": 0.15,
+      "mde_abs": 0.007117568479039345,
+      "n_per_group_plain": 14999,
+      "n_per_group": 10016,
+      "variance_reduction": 0.33222461570196826,
+      "days": 1,
+      "recommended_days": 14
     }
   ],
   "cuped": {
     "covariates": {
       "cupac_response_score": {
-        "theta": 0.9992589381456219,
-        "rho": 0.5776956500738458,
+        "theta": 0.997766925907052,
+        "rho": 0.5776180973697314,
         "var_raw": 0.044786693908469545,
-        "var_cuped": 0.029839929148204367,
-        "variance_reduction": 0.3337322641142444,
-        "sample_size_saving": 0.3337322641142444,
-        "theoretical_reduction_rho2": 0.33373226411424334
-      },
-      "single_feature_f9": {
-        "theta": 0.014997715215052153,
-        "rho": 0.4968632726752283,
-        "var_raw": 0.044786693908469545,
-        "var_cuped": 0.033730063419028095,
-        "variance_reduction": 0.24687311173353987,
-        "sample_size_saving": 0.24687311173353987,
-        "theoretical_reduction_rho2": 0.24687311173353826
+        "var_cuped": 0.02984394193320269,
+        "variance_reduction": 0.3336426664090303,
+        "sample_size_saving": 0.3336426664090303,
+        "theoretical_reduction_rho2": 0.33364266640902845
       }
     },
     "chosen": "cupac_response_score",
-    "valid_feature_corr": {
-      "f0": 0.13585730838882415,
-      "f1": 0.11416545773073261,
-      "f2": 0.027425116793055017,
-      "f3": 0.21254360771671307,
-      "f4": 0.27077521934601395,
-      "f5": 0.14917069155018942,
-      "f6": 0.14204002206690888,
-      "f7": 0.09974396947848231,
-      "f8": 0.4547338688636725,
-      "f9": 0.4889847783487525,
-      "f10": 0.2105719423676387,
-      "f11": 0.215945191907586
+    "chosen_on": "policy_valid",
+    "planned_variance_reduction": 0.33222461570196826,
+    "test_variance_reduction": 0.3336426664090303,
+    "policy_valid_candidates": {
+      "cupac_response_score": 0.33222461570196826,
+      "single_feature_f0": 0.01828153838365576,
+      "single_feature_f1": 0.015054210449521488,
+      "single_feature_f2": 0.000795092807372777,
+      "single_feature_f3": 0.046183489846824854,
+      "single_feature_f4": 0.07597810189396192,
+      "single_feature_f5": 0.02545560192456986,
+      "single_feature_f6": 0.020992194472911674,
+      "single_feature_f7": 0.011291067307661606,
+      "single_feature_f8": 0.2095221002338422,
+      "single_feature_f9": 0.2426697515686289,
+      "single_feature_f10": 0.04975742764425817,
+      "single_feature_f11": 0.04734958517674659
     },
-    "simulation": {
-      "n_sims": 2000,
-      "n_per_group": 32968,
-      "effect_abs": 0.0046995000000000006,
-      "aa_false_positive_raw_ci": [
-        0.03765702335931109,
-        0.05608365557206656
-      ],
-      "aa_false_positive_cuped_ci": [
-        0.03901402059617837,
-        0.05772090719335553
-      ],
-      "estimator_var_raw": 2.786226041603214e-06,
-      "estimator_var_cuped": 1.9729215013369384e-06,
-      "empirical_variance_reduction": 0.29190185150889425,
-      "mean_estimate_raw": 0.0047443733317156025,
-      "mean_estimate_cuped": 0.004697652181305159,
-      "power_raw": 0.809,
-      "power_cuped": 0.917,
-      "aa_false_positive_raw": 0.046,
-      "aa_false_positive_cuped": 0.0475
+    "simulations": {
+      "target_mde": {
+        "n_sims": 2000,
+        "n_per_group": 50000,
+        "effect_abs": 0.0004745045652692897,
+        "aa_false_positive_raw_ci": [
+          0.05178817023412858,
+          0.07289308023153022
+        ],
+        "aa_false_positive_cuped_ci": [
+          0.03585182041641652,
+          0.05389652670408614
+        ],
+        "estimator_var_raw": 1.8900159830915458e-06,
+        "estimator_var_cuped": 1.2060271003397985e-06,
+        "empirical_variance_reduction": 0.3618958193321359,
+        "mean_estimate_raw": 0.00042693,
+        "mean_estimate_cuped": 0.00044204942285607516,
+        "power_raw": 0.0625,
+        "power_cuped": 0.0635,
+        "aa_false_positive_raw": 0.0615,
+        "aa_false_positive_cuped": 0.044
+      },
+      "half_mde": {
+        "n_sims": 2000,
+        "n_per_group": 50000,
+        "effect_abs": 0.00023725228263464485,
+        "aa_false_positive_raw_ci": [
+          0.03946691899074102,
+          0.05826609175151162
+        ],
+        "aa_false_positive_cuped_ci": [
+          0.038561402365168564,
+          0.05717544247164658
+        ],
+        "estimator_var_raw": 1.7433747497748874e-06,
+        "estimator_var_cuped": 1.184752731067499e-06,
+        "empirical_variance_reduction": 0.32042566796354044,
+        "mean_estimate_raw": 0.0002362399999999999,
+        "mean_estimate_cuped": 0.00025678937543998026,
+        "power_raw": 0.0515,
+        "power_cuped": 0.0525,
+        "aa_false_positive_raw": 0.048,
+        "aa_false_positive_cuped": 0.047
+      },
+      "scale": {
+        "planned_n_per_group": 2114332,
+        "simulated_n_per_group": 50000,
+        "capped_by_test_size": true,
+        "outcome_pool": "Test 的真实 visit（无处理效应注入时即 A/A）"
+      }
     },
     "note": "协变量只依赖处理前特征 f0–f11，不受处理影响，满足 CUPED 前提"
   },
   "gate": {
     "min_days": 14,
+    "observation_window_days": 7,
+    "primary_metric": "每位合格用户在统一观察窗内是否访问（分母含两组策略下未被触达的用户）",
     "randomization_unit": "user_id（登录用户；未登录用 device_id 并在报告中单列）",
     "bucketing": "hash(user_id, experiment_salt) mod 1000 → 分桶；营销层与推荐/排序层正交分层，同层互斥",
     "arms": {
-      "A_control_policy": "响应模型前 B% 触达（现网基线）",
-      "B_treatment_policy": "DragonNet 前 B% 触达",
-      "holdout": "全局 5% 长期不触达对照（衡量两种策略的绝对增量与长期效应）"
+      "A_control_policy": "响应模型前 30% 触达（现网基线）",
+      "B_treatment_policy": "Causal Forest 前 30% 触达（冻结策略）",
+      "holdout": "全局 5% 长期不触达对照（先于分组扣除，衡量两种策略的绝对增量与长期效应）"
+    },
+    "allocation_fields": {
+      "per_group_share_fixed_plan": 0.05,
+      "within_group_targeting_share": 0.3,
+      "global_holdout_share": 0.05
     },
     "budget_frac": 0.3,
     "srm_check": {
@@ -300,25 +592,36 @@
       0.2,
       0.5
     ],
-    "ramp_rule": "每档至少 1 个完整周（覆盖周内效应），护栏指标无显著恶化才放量",
+    "ramp_definition": "experiment_share = 实验总流量 / 扣除留出后的合格流量，两组各占一半",
+    "ramp_rule": "每档至少 7 天（覆盖周内效应），护栏满足非劣界才放量",
     "guardrails": [
       "退单率 / 无效点击率",
       "补贴核销率与单客补贴成本",
       "7 日 / 30 日留存",
       "投诉率与退订率"
     ],
+    "guardrail_noninferiority_rel": 0.02,
+    "guardrail_rule": "护栏的相对恶化的 95% 置信上界须低于 2%；“未显著恶化”不等于满足安全裕度",
     "contamination_control": [
       "同一用户在实验期内锁定分组（sticky assignment）",
       "排除同期其他营销实验的用户或做正交分层",
       "按用户而非曝光随机化，避免同人跨组"
     ],
-    "decision_rule": "主指标（人均访问 / 转化）双侧 α=0.05 显著为正且护栏无显著恶化 → 全量；否则回滚",
-    "peeking": "固定样本量，不中途看 p 值停止；如需中期分析用 O'Brien-Fleming α 消耗"
+    "decision_rule": "主指标在最终分析（或越过 O'Brien-Fleming 边界的中期分析）显著为正且护栏满足非劣界 → 全量；否则回滚",
+    "stop_rules": [
+      "SRM 报警",
+      "任一护栏越过非劣界",
+      "中期分析越过无效边界或有害方向的边界"
+    ],
+    "rollback": "停止 B 组投放、恢复 A 策略；数据、日志与冻结策略文件保留以便复盘",
+    "peeking": "预定 3 次分析（等信息间隔）的 O'Brien-Fleming 边界 [3.47, 2.454, 2.003]，最大样本量需放大 1.018 倍；不按 p 值随意停止"
   },
   "assumptions": {
     "alpha": 0.05,
     "power": 0.8,
     "daily_eligible_users": 500000,
-    "traffic_share_per_arm": 0.05
+    "traffic_share_per_arm": 0.05,
+    "holdout_share": 0.05,
+    "observation_window_days": 7
   }
 }

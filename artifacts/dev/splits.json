@@ -1,0 +1,218 @@
+{
+  "_meta": {
+    "mode": "dev",
+    "data_sources": {
+      "criteo": "real",
+      "hillstrom": "real"
+    },
+    "seed": 42,
+    "target": "visit"
+  },
+  "criteo": {
+    "data_version": "criteo-uplift-v2.1:2716e1bf0fd1",
+    "arm_col": "treatment",
+    "splits": {
+      "train": {
+        "n": 600000,
+        "arms": {
+          "0": {
+            "n": 90000,
+            "visit_positive": 3438,
+            "conversion_positive": 160
+          },
+          "1": {
+            "n": 510000,
+            "visit_positive": 24757,
+            "conversion_positive": 1537
+          }
+        },
+        "row_id_set_sha256": "0e297cf42a554f386d633a07dffb825acb299eee60508494d27150445ee0e4bf",
+        "row_order_sha256": "0e297cf42a554f386d633a07dffb825acb299eee60508494d27150445ee0e4bf"
+      },
+      "model_valid": {
+        "n": 100000,
+        "arms": {
+          "0": {
+            "n": 15000,
+            "visit_positive": 573,
+            "conversion_positive": 38
+          },
+          "1": {
+            "n": 85000,
+            "visit_positive": 4126,
+            "conversion_positive": 281
+          }
+        },
+        "row_id_set_sha256": "372bbb6086f288d15bb994b20d3ae41c974a8f2420e3e54eeec7fa4a47181fb6",
+        "row_order_sha256": "372bbb6086f288d15bb994b20d3ae41c974a8f2420e3e54eeec7fa4a47181fb6"
+      },
+      "policy_valid": {
+        "n": 100000,
+        "arms": {
+          "0": {
+            "n": 15000,
+            "visit_positive": 573,
+            "conversion_positive": 42
+          },
+          "1": {
+            "n": 85000,
+            "visit_positive": 4126,
+            "conversion_positive": 261
+          }
+        },
+        "row_id_set_sha256": "4849b2f79ae107762957ee23ae97304afb73ebd1ecf82a80ad0abb41a6f3501d",
+        "row_order_sha256": "4849b2f79ae107762957ee23ae97304afb73ebd1ecf82a80ad0abb41a6f3501d"
+      },
+      "test": {
+        "n": 200000,
+        "arms": {
+          "0": {
+            "n": 30000,
+            "visit_positive": 1146,
+            "conversion_positive": 51
+          },
+          "1": {
+            "n": 170000,
+            "visit_positive": 8253,
+            "conversion_positive": 547
+          }
+        },
+        "row_id_set_sha256": "534cbe2062f5153f9ad7ee2f0fdee69963f761a6f35f5e81b46f54c0fb87fbe9",
+        "row_order_sha256": "534cbe2062f5153f9ad7ee2f0fdee69963f761a6f35f5e81b46f54c0fb87fbe9"
+      }
+    },
+    "checks": {
+      "pairwise_disjoint": true,
+      "covers_all_rows": true,
+      "n_total": 1000000
+    },
+    "min_conversion_events_per_arm": {
+      "train": 160,
+      "model_valid": 38,
+      "policy_valid": 42,
+      "test": 51
+    }
+  },
+  "hillstrom": {
+    "data_version": "hillstrom:0e5893329d8b",
+    "arm_col": "arm",
+    "splits": {
+      "train": {
+        "n": 38399,
+        "arms": {
+          "0": {
+            "n": 12783,
+            "visit_positive": 1357,
+            "conversion_positive": 73,
+            "spend_positive": 73
+          },
+          "1": {
+            "n": 12784,
+            "visit_positive": 2336,
+            "conversion_positive": 153,
+            "spend_positive": 153
+          },
+          "2": {
+            "n": 12832,
+            "visit_positive": 1943,
+            "conversion_positive": 117,
+            "spend_positive": 117
+          }
+        },
+        "row_id_set_sha256": "e1b0500f619900d72857eef7b4f3bdeb2888f87d6b1c6543bc37b3ba08c0806d",
+        "row_order_sha256": "e1b0500f619900d72857eef7b4f3bdeb2888f87d6b1c6543bc37b3ba08c0806d"
+      },
+      "model_valid": {
+        "n": 6401,
+        "arms": {
+          "0": {
+            "n": 2130,
+            "visit_positive": 226,
+            "conversion_positive": 14,
+            "spend_positive": 14
+          },
+          "1": {
+            "n": 2132,
+            "visit_positive": 390,
+            "conversion_positive": 33,
+            "spend_positive": 33
+          },
+          "2": {
+            "n": 2139,
+            "visit_positive": 324,
+            "conversion_positive": 20,
+            "spend_positive": 20
+          }
+        },
+        "row_id_set_sha256": "540a54f83f6f0605f70a5a2efccad7821b787ca33c6a5fbc1b0f9a2905b3fadb",
+        "row_order_sha256": "540a54f83f6f0605f70a5a2efccad7821b787ca33c6a5fbc1b0f9a2905b3fadb"
+      },
+      "policy_valid": {
+        "n": 6400,
+        "arms": {
+          "0": {
+            "n": 2131,
+            "visit_positive": 226,
+            "conversion_positive": 15,
+            "spend_positive": 15
+          },
+          "1": {
+            "n": 2130,
+            "visit_positive": 389,
+            "conversion_positive": 27,
+            "spend_positive": 27
+          },
+          "2": {
+            "n": 2139,
+            "visit_positive": 324,
+            "conversion_positive": 17,
+            "spend_positive": 17
+          }
+        },
+        "row_id_set_sha256": "338c833b0d9f9dd967abdd34818be4c01e8337a24848006d54a51c25ec34a5c9",
+        "row_order_sha256": "338c833b0d9f9dd967abdd34818be4c01e8337a24848006d54a51c25ec34a5c9"
+      },
+      "test": {
+        "n": 12800,
+        "arms": {
+          "0": {
+            "n": 4262,
+            "visit_positive": 453,
+            "conversion_positive": 20,
+            "spend_positive": 20
+          },
+          "1": {
+            "n": 4261,
+            "visit_positive": 779,
+            "conversion_positive": 54,
+            "spend_positive": 54
+          },
+          "2": {
+            "n": 4277,
+            "visit_positive": 647,
+            "conversion_positive": 35,
+            "spend_positive": 35
+          }
+        },
+        "row_id_set_sha256": "0b3b1dc0783bfe826df54fec3380468dc7e872484eeb3291a27daf0f38011c4f",
+        "row_order_sha256": "0b3b1dc0783bfe826df54fec3380468dc7e872484eeb3291a27daf0f38011c4f"
+      }
+    },
+    "checks": {
+      "pairwise_disjoint": true,
+      "covers_all_rows": true,
+      "n_total": 64000
+    }
+  },
+  "ratios": {
+    "train": 0.6,
+    "valid": 0.2,
+    "test": 0.2
+  },
+  "valid_split": {
+    "model_valid": 0.5,
+    "policy_valid": 0.5,
+    "seed": 2026
+  },
+  "seed": 42
+}

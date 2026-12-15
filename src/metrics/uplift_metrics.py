@@ -437,16 +437,52 @@ def percentile_ci(samples: Array, alpha: float = 0.05) -> tuple[float, float]:
     return float(np.quantile(s, alpha / 2)), float(np.quantile(s, 1 - alpha / 2))
 
 
+Z975 = 1.959963984540054
+
+
+def quantile_mc_interval(samples: Array, q: float, z: float = Z975) -> tuple[float, float]:
+    """Bootstrap 分位点的蒙特卡洛误差：用次序统计量给出 q 分位的 95% 区间（二项近似，j = Bq ± z·sqrt(Bq(1-q))）。
+    区间宽度只反映重抽样次数有限带来的随机性，与统计推断本身的不确定性无关。"""
+    s = np.sort(np.asarray(samples, dtype=np.float64)[np.isfinite(samples)])
+    B = len(s)
+    if B < 2:
+        return float("nan"), float("nan")
+    j, sd = q * (B - 1), z * np.sqrt(B * q * (1 - q))
+    return float(s[max(0, int(np.floor(j - sd)))]), float(s[min(B - 1, int(np.ceil(j + sd)))])
+
+
+def mc_error(samples: Array, p_value: float | None, alpha: float = 0.05) -> dict[str, float]:
+    """蒙特卡洛误差检查：p 值的二项标准误 sqrt(p(1-p)/B)，以及百分位 CI 两个端点的 95% 蒙特卡洛区间半宽。"""
+    s = np.asarray(samples, dtype=np.float64)
+    B = int(np.isfinite(s).sum())
+    lo_i, hi_i = quantile_mc_interval(s, alpha / 2), quantile_mc_interval(s, 1 - alpha / 2)
+    out = {"n_boot": B, "ci_low_mc_interval": list(lo_i), "ci_high_mc_interval": list(hi_i),
+           "ci_endpoint_mc_halfwidth": float(max(lo_i[1] - lo_i[0], hi_i[1] - hi_i[0]) / 2)}
+    if p_value is not None:
+        out["p_mc_se"] = float(np.sqrt(p_value * (1 - p_value) / B)) if B else float("nan")
+    return out
+
+
+def bootstrap_p_value(d: Array) -> float:
+    """配对差值的双侧 p 值 p = 2·min(P(d*≤0), P(d*≥0))（+1 平滑）。"""
+    d = np.asarray(d, dtype=np.float64)
+    d = d[np.isfinite(d)]
+    B = len(d)
+    return float(min(1.0, 2 * min((np.sum(d <= 0) + 1) / (B + 1), (np.sum(d >= 0) + 1) / (B + 1))))
+
+
 def paired_summary(samples_a: Array, samples_b: Array, observed_a: float, observed_b: float,
                    alpha: float = 0.05) -> dict[str, float]:
-    """配对差值 d = a - b 的均值、百分位 CI 与双侧 p 值 p = 2·min(P(d*≤0), P(d*≥0))（+1 平滑）。"""
+    """配对差值 d = a - b 的均值、百分位 CI、双侧 p 值（+1 平滑），以及蒙特卡洛误差（p 值标准误、CI 端点半宽）。"""
     d = np.asarray(samples_a) - np.asarray(samples_b)
     d = d[np.isfinite(d)]
     B = len(d)
     lo, hi = percentile_ci(d, alpha)
-    p = min(1.0, 2 * min((np.sum(d <= 0) + 1) / (B + 1), (np.sum(d >= 0) + 1) / (B + 1)))
+    p = bootstrap_p_value(d)
+    mc = mc_error(d, p, alpha)
     return {"observed_a": observed_a, "observed_b": observed_b, "diff_observed": observed_a - observed_b,
-            "diff_mean": float(d.mean()), "ci_low": lo, "ci_high": hi, "p_value": float(p), "n_boot": B}
+            "diff_mean": float(d.mean()), "ci_low": lo, "ci_high": hi, "p_value": float(p), "n_boot": B,
+            "p_mc_se": mc["p_mc_se"], "ci_mc_halfwidth": mc["ci_endpoint_mc_halfwidth"]}
 
 
 def paired_bootstrap_test(y: Any, t: Any, score_a: Any, score_b: Any, metric_fn: Metric | Callable = QINI,
@@ -455,6 +491,12 @@ def paired_bootstrap_test(y: Any, t: Any, score_a: Any, score_b: Any, metric_fn:
     smp = bootstrap_samples(y, t, {"a": score_a, "b": score_b}, {"m": metric_fn}, n_boot, seed)
     return paired_summary(smp["a"]["m"], smp["b"]["m"], float(metric_fn(y, t, score_a)),
                           float(metric_fn(y, t, score_b)), alpha)
+
+
+def holm_multipliers(pvalues: Mapping[str, float]) -> dict[str, int]:
+    """Holm 校正中每个假设的乘数 m - i（i 为升序名次，从 0 起），用于把原始 p 的蒙特卡洛标准误换算到校正后尺度。"""
+    items = sorted(pvalues.items(), key=lambda kv: kv[1])
+    return {k: len(items) - i for i, (k, _) in enumerate(items)}
 
 
 def holm_adjust(pvalues: Mapping[str, float]) -> dict[str, float]:

@@ -70,3 +70,31 @@ def test_linearized_se_matches_monte_carlo():
         est.append(r["value"])
         ses.append(r["se"])
     assert np.mean(ses) == pytest.approx(np.std(est, ddof=1), rel=0.35)
+
+
+def test_plan_sample_size_no_gain_and_whole_days():
+    from src.experiment.ab_design import days_needed, plan_sample_size
+    for rel in (0.0, -0.02):
+        r = plan_sample_size(0.0457, rel, 0.05, 0.8, 0.3, 500000, 0.05)
+        assert r["status"] == "not_applicable" and "days" not in r          # 不为负收益给出“预计成功天数”
+    r = plan_sample_size(0.0457, 0.0194, 0.05, 0.8, 0.337, 500000, 0.05)
+    assert r["status"] == "ok" and isinstance(r["days"], int)
+    assert r["days"] == int(np.ceil(r["n_per_group"] / 25000))               # 整天向上取整
+    assert r["n_per_group"] == int(np.ceil(r["n_per_group_plain"] * (1 - 0.337)))
+    assert days_needed(25001, 500000, 0.05) == 2 and days_needed(0, 500000, 0.05) == 0
+    r2 = plan_sample_size(0.0457, 0.0194, 0.05, 0.8, 0.337, 500000, 0.10)      # 分流翻倍，天数约减半
+    assert r2["n_per_group"] == r["n_per_group"] and r2["days"] == int(np.ceil(r["n_per_group"] / 50000))
+    with pytest.raises(ValueError):
+        plan_sample_size(0.0457, 0.02, 0.05, 0.8, 1.2, 500000, 0.05)
+
+
+def test_obf_boundaries_and_ramp_schedule():
+    from src.experiment.ab_design import obf_boundaries, ramp_schedule
+    b = obf_boundaries(3, 0.05, 0.8, sims=200000, seed=1)
+    assert b["constant_C"] == pytest.approx(2.004, abs=0.02)                 # 文献值（K=3，双侧 α=0.05）
+    assert b["z_boundaries"][0] > b["z_boundaries"][1] > b["z_boundaries"][2]
+    assert 1.0 < b["max_sample_inflation"] < 1.06
+    r = ramp_schedule(600000, 500000, 0.05, [0.01, 0.05, 0.2, 0.5], 7)
+    assert r["reaches_target"] and r["total_days"] == sum(s["days"] for s in r["stages"])
+    assert all(s["days"] >= 7 for s in r["stages"])
+    assert r["stages"][-1]["cumulative_per_group"] >= 600000 > r["stages"][-2]["cumulative_per_group"]

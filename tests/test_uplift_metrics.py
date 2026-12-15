@@ -240,3 +240,18 @@ def test_input_validation():
         compute_qini_coefficient([1, 0], [1, 2], [0.1, 0.2])
     with pytest.raises(ValueError):
         compute_qini_coefficient([1, 0], [1, 0], [0.1])
+
+
+def test_monte_carlo_error_helpers():
+    from src.metrics.uplift_metrics import holm_multipliers, mc_error, paired_summary, quantile_mc_interval
+    rng = np.random.default_rng(0)
+    s = rng.normal(size=2000)
+    lo, hi = quantile_mc_interval(s, 0.025)
+    assert lo < np.quantile(s, 0.025) < hi and lo < -1.96 < hi           # 真分位落在蒙特卡洛区间内
+    w_small = np.subtract(*quantile_mc_interval(rng.normal(size=20000), 0.025)[::-1])
+    assert w_small < hi - lo                                              # 重抽样次数越多，蒙特卡洛误差越小
+    m = mc_error(s, 0.04)
+    assert m["p_mc_se"] == pytest.approx(np.sqrt(0.04 * 0.96 / 2000)) and m["ci_endpoint_mc_halfwidth"] > 0
+    ps = paired_summary(s + 0.1, s * 0, 0.1, 0.0)
+    assert {"p_mc_se", "ci_mc_halfwidth"} <= set(ps)
+    assert holm_multipliers({"a": 0.01, "b": 0.2, "c": 0.03}) == {"a": 3, "c": 2, "b": 1}

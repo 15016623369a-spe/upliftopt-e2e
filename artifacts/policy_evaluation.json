@@ -1,0 +1,663 @@
+{
+  "_meta": {
+    "mode": "full",
+    "data_sources": {
+      "criteo": "real",
+      "hillstrom": "real"
+    },
+    "seed": 42,
+    "target": "visit",
+    "run_id": "full-5e11790b41b1",
+    "decision_sha256": "cd0a6ca631ae6adcaa74f647061bedf0ab785e78f3b6de8ca28c0ea5f730018c"
+  },
+  "champion": "x_learner",
+  "baseline": "response",
+  "budget_frac": 0.3,
+  "primary_estimator": "hajek",
+  "primary": {
+    "dm": {
+      "run_id": "full-5e11790b41b1",
+      "decision_sha256": "cd0a6ca631ae6adcaa74f647061bedf0ab785e78f3b6de8ca28c0ea5f730018c",
+      "target": "visit",
+      "budget_frac": 0.3,
+      "role": "primary",
+      "estimator": "dm",
+      "is_primary_estimator": false,
+      "spend_a": 16775.514,
+      "spend_b": 16775.514,
+      "value_a": 0.04768575815291873,
+      "value_b": 0.04784690003887684,
+      "delta": 0.00016114188595810902,
+      "se": 2.025739748067945e-06,
+      "ci_low": 0.0001571715090098446,
+      "ci_high": 0.00016511226290637343,
+      "relative_delta": 0.003379245548353433,
+      "incremental_count": 450.53966064611024,
+      "n": 2795919,
+      "mean_abs_policy_difference": 0.11508108782836696,
+      "status": "ok",
+      "note": "SE 只含协变量抽样波动，不含结果模型误差"
+    },
+    "hajek": {
+      "run_id": "full-5e11790b41b1",
+      "decision_sha256": "cd0a6ca631ae6adcaa74f647061bedf0ab785e78f3b6de8ca28c0ea5f730018c",
+      "target": "visit",
+      "budget_frac": 0.3,
+      "role": "primary",
+      "estimator": "hajek",
+      "is_primary_estimator": true,
+      "spend_a": 16775.514,
+      "spend_b": 16775.514,
+      "value_a": 0.04768456228111629,
+      "value_b": 0.047731722735662216,
+      "delta": 4.7160454545926156e-05,
+      "se": 0.00014028346575157565,
+      "ci_low": -0.00022779008595362027,
+      "ci_high": 0.0003221109950454726,
+      "relative_delta": 0.000989008859259306,
+      "incremental_count": 131.85681091359132,
+      "n": 2795919,
+      "mean_abs_policy_difference": 0.11508108782836696,
+      "status": "ok"
+    },
+    "dr": {
+      "run_id": "full-5e11790b41b1",
+      "decision_sha256": "cd0a6ca631ae6adcaa74f647061bedf0ab785e78f3b6de8ca28c0ea5f730018c",
+      "target": "visit",
+      "budget_frac": 0.3,
+      "role": "primary",
+      "estimator": "dr",
+      "is_primary_estimator": false,
+      "spend_a": 16775.514,
+      "spend_b": 16775.514,
+      "value_a": 0.0476270566514602,
+      "value_b": 0.047656949642697566,
+      "delta": 2.989299123736207e-05,
+      "se": 0.00011061319649620458,
+      "ci_low": -0.00018690489011004646,
+      "ci_high": 0.00024669087258477964,
+      "relative_delta": 0.0006276472521937825,
+      "incremental_count": 83.5783821673868,
+      "n": 2795919,
+      "mean_abs_policy_difference": 0.11508108782836696,
+      "status": "ok"
+    }
+  },
+  "budgets": [
+    0.1,
+    0.2,
+    0.3,
+    0.5
+  ],
+  "identities": {
+    "self_comparison_delta": 0.0,
+    "self_comparison_se": 0.0,
+    "dr_all_minus_none": 0.007431205521026011,
+    "aipw_ate": 0.007431205521026011
+  },
+  "dr_vs_hajek_primary": {
+    "diff": -1.7267463308564086e-05,
+    "same_sign": true,
+    "both_ci_cover_zero": true
+  },
+  "reconciliation": [
+    {
+      "budget_frac": 0.1,
+      "role": "exploratory",
+      "n_users": 2795919,
+      "n_targeted": 279591.9,
+      "frontier_increment_a": 14242.4296163415,
+      "frontier_increment_b": 17542.968386850094,
+      "frontier_diff": 3300.538770508594,
+      "frontier_diff_se": 500.46623652461204,
+      "frontier_denominator": "各策略触达人群内的自归一化组间差 × 触达人数",
+      "population_hajek_increment_a": 15120.526246887765,
+      "population_hajek_increment_b": 17789.492959116058,
+      "population_hajek_diff": 2668.9667122282917,
+      "population_hajek_diff_se": 526.2799781587789,
+      "population_dr_increment_a": 14347.53819181114,
+      "population_dr_increment_b": 16841.093038452844,
+      "population_dr_diff": 2493.554846641706,
+      "population_dr_diff_se": 427.1749234706548,
+      "population_denominator": "全体用户（含未触达者）的访问率差 × N",
+      "frontier_minus_population_hajek": 631.5720582803024
+    },
+    {
+      "budget_frac": 0.2,
+      "role": "exploratory",
+      "n_users": 2795919,
+      "n_targeted": 559183.8,
+      "frontier_increment_a": 19240.213033296764,
+      "frontier_increment_b": 20053.026212917546,
+      "frontier_diff": 812.8131796207817,
+      "frontier_diff_se": 418.72280491726724,
+      "frontier_denominator": "各策略触达人群内的自归一化组间差 × 触达人数",
+      "population_hajek_increment_a": 19485.578384266595,
+      "population_hajek_increment_b": 20088.40719072789,
+      "population_hajek_diff": 602.8288064612941,
+      "population_hajek_diff_se": 425.27321156887035,
+      "population_dr_increment_a": 18700.034622033127,
+      "population_dr_increment_b": 19178.331676396574,
+      "population_dr_diff": 478.29705436344904,
+      "population_dr_diff_se": 341.68270392772575,
+      "population_denominator": "全体用户（含未触达者）的访问率差 × N",
+      "frontier_minus_population_hajek": 209.98437315948763
+    },
+    {
+      "budget_frac": 0.3,
+      "role": "primary",
+      "n_users": 2795919,
+      "n_targeted": 838775.7,
+      "frontier_increment_a": 20892.045304795167,
+      "frontier_increment_b": 20972.905139583596,
+      "frontier_diff": 80.859834788429,
+      "frontier_diff_se": 392.04471170807255,
+      "frontier_denominator": "各策略触达人群内的自归一化组间差 × 触达人数",
+      "population_hajek_increment_a": 20781.78036445888,
+      "population_hajek_increment_b": 20913.63717537247,
+      "population_hajek_diff": 131.85681091359132,
+      "population_hajek_diff_se": 392.22120728067966,
+      "population_dr_increment_a": 19970.973676470574,
+      "population_dr_increment_b": 20054.552058637946,
+      "population_dr_diff": 83.57838216737412,
+      "population_dr_diff_se": 309.2655377344718,
+      "population_denominator": "全体用户（含未触达者）的访问率差 × N",
+      "frontier_minus_population_hajek": -50.99697612516232
+    },
+    {
+      "budget_frac": 0.5,
+      "role": "exploratory",
+      "n_users": 2795919,
+      "n_targeted": 1397959.5,
+      "frontier_increment_a": 21254.96296091427,
+      "frontier_increment_b": 21609.94711504642,
+      "frontier_diff": 354.98415413215116,
+      "frontier_diff_se": 354.20514170762686,
+      "frontier_denominator": "各策略触达人群内的自归一化组间差 × 触达人数",
+      "population_hajek_increment_a": 21239.618283169442,
+      "population_hajek_increment_b": 21621.55785004139,
+      "population_hajek_diff": 381.9395668719484,
+      "population_hajek_diff_se": 359.6781538315746,
+      "population_dr_increment_a": 20453.171797685554,
+      "population_dr_increment_b": 20722.757773276917,
+      "population_dr_diff": 269.5859755913623,
+      "population_dr_diff_se": 274.39663970129914,
+      "population_denominator": "全体用户（含未触达者）的访问率差 × N",
+      "frontier_minus_population_hajek": -26.955412739797225
+    }
+  ],
+  "diagnostics": {
+    "overlap": {
+      "clip": [
+        0.05,
+        0.95
+      ],
+      "clipped_share": 0.0006327078860296025,
+      "treated": {
+        "n": 2376531,
+        "e_quantiles": {
+          "0.0": 0.8142156621918618,
+          "0.001": 0.8418690638735579,
+          "0.01": 0.84493109239421,
+          "0.05": 0.8454300695350193,
+          "0.5": 0.8486430696850495,
+          "0.95": 0.8617556348070629,
+          "0.99": 0.8964886376708298,
+          "0.999": 0.9460580158169187,
+          "1.0": 0.9729193511451865
+        },
+        "max_weight": 1.228175834038869,
+        "top1pct_weight_share": 0.01008079351544966,
+        "ess": 2376294.0800276482,
+        "ess_ratio": 0.9999003084864655
+      },
+      "control": {
+        "n": 419388,
+        "e_quantiles": {
+          "0.0": 0.8211497756895817,
+          "0.001": 0.8418293721112748,
+          "0.01": 0.844920256969804,
+          "0.05": 0.8454300695350193,
+          "0.5": 0.8486198745232734,
+          "0.95": 0.8580976436470854,
+          "0.99": 0.8831909005502727,
+          "0.999": 0.9203754221751677,
+          "1.0": 0.9718424426895329
+        },
+        "max_weight": 19.999999999999982,
+        "top1pct_weight_share": 0.015422962879661467,
+        "ess": 417326.1684564664,
+        "ess_ratio": 0.9950837135456103
+      }
+    },
+    "balance": {
+      "max_abs_smd_raw": 0.047792703827223476,
+      "max_abs_smd_weighted": 0.0032876643782509688,
+      "n_features_worse_after_weighting": 0,
+      "table": [
+        {
+          "feature": "f0",
+          "smd_raw": -0.007449347893621129,
+          "smd_weighted": -0.0017140787173705718
+        },
+        {
+          "feature": "f1",
+          "smd_raw": 0.02364392976111156,
+          "smd_weighted": 0.002425493735861703
+        },
+        {
+          "feature": "f2",
+          "smd_raw": -0.0067311485081293955,
+          "smd_weighted": -0.0020951130325126935
+        },
+        {
+          "feature": "f3",
+          "smd_raw": -0.047792703827223476,
+          "smd_weighted": -0.002495509690186064
+        },
+        {
+          "feature": "f4",
+          "smd_raw": 0.007028655387966608,
+          "smd_weighted": -5.436407583678427e-05
+        },
+        {
+          "feature": "f5",
+          "smd_raw": -0.030170638646484022,
+          "smd_weighted": -0.0027697281759889534
+        },
+        {
+          "feature": "f6",
+          "smd_raw": -0.03921673207012823,
+          "smd_weighted": -0.002032942145606514
+        },
+        {
+          "feature": "f7",
+          "smd_raw": 0.018980305665793916,
+          "smd_weighted": -0.000850122177233759
+        },
+        {
+          "feature": "f8",
+          "smd_raw": -0.022081248240104663,
+          "smd_weighted": -0.0008459370109739101
+        },
+        {
+          "feature": "f9",
+          "smd_raw": 0.02514196771790653,
+          "smd_weighted": 0.0032876643782509688
+        },
+        {
+          "feature": "f10",
+          "smd_raw": 0.008931048372212464,
+          "smd_weighted": -0.0013628860508862802
+        },
+        {
+          "feature": "f11",
+          "smd_raw": -0.005025306561483338,
+          "smd_weighted": -0.0013621029010797102
+        }
+      ]
+    },
+    "disagreement_primary": {
+      "share_users": 0.11509060169482735,
+      "policy_mass_share": 0.11508108782836696,
+      "n_users": 321784,
+      "n_treated": 273062,
+      "n_control": 48722,
+      "ess_treated": 273042.6295952143,
+      "max_weight_treated": 1.197106126776845,
+      "ess_control": 48600.27506137384,
+      "max_weight_control": 19.999999999999982
+    },
+    "ess_primary": {
+      "a": {
+        "ess_treated_part": 715900.9469323909,
+        "n_treated_part": 716093.0,
+        "ess_untreated_part": 296501.8255938632,
+        "n_untreated_part": 296715.0
+      },
+      "b": {
+        "ess_treated_part": 716313.4735136192,
+        "n_treated_part": 716511.0,
+        "ess_untreated_part": 297043.7414911759,
+        "n_untreated_part": 297123.0
+      }
+    },
+    "logistic_propensity": {
+      "n_fit": 2000000,
+      "seconds": 0.49,
+      "train_mean": 0.8500001490267658
+    }
+  },
+  "propensity_sensitivity": {
+    "n_rows": 28,
+    "sign_classes_at_primary": {
+      "hajek": 1,
+      "dr": 1
+    },
+    "primary_budget_range": {
+      "hajek": [
+        4.7160454545926156e-05,
+        0.0002543189913575758
+      ],
+      "dr": [
+        2.5666403211347928e-05,
+        3.182258157124686e-05
+      ]
+    },
+    "ate_range": {
+      "hajek": [
+        0.0076892559238620276,
+        0.010342541937906818
+      ],
+      "aipw": [
+        0.007386054000646184,
+        0.007437920704256939
+      ]
+    }
+  },
+  "late_check": {
+    "weighted_e_hat": {
+      "itt": 0.0077090912227572375,
+      "itt_se": 0.0003435232920480366,
+      "first_stage": 0.035231554464100395,
+      "first_stage_se": 0.00011843748782406958,
+      "first_stage_z": 297.46961972407206,
+      "late": 0.2188121228262155,
+      "late_se": 0.009683236638477179,
+      "late_ci": [
+        0.19983332776102153,
+        0.2377909178914095
+      ]
+    },
+    "constant_p": {
+      "itt": 0.010342541937906798,
+      "itt_se": 0.00032717313693648217,
+      "first_stage": 0.0359747043064029,
+      "first_stage_se": 0.00012080115579285346,
+      "first_stage_z": 297.80099428925456,
+      "late": 0.28749484220405386,
+      "late_se": 0.009010610991942945,
+      "late_ci": [
+        0.26983436918114495,
+        0.30515531522696276
+      ]
+    },
+    "assumptions": [
+      "相关性：一阶段显著不为 0",
+      "分配独立性：RCT 内随机，但 Criteo 由多个子实验拼接，需以 e(X) 校正",
+      "排除限制：未曝光的处理组用户不受广告影响（无法用数据检验）",
+      "单调性：对照组曝光率为 0（单边不依从），天然成立",
+      "无干扰：用户之间不相互影响（无法检验）"
+    ],
+    "scope": "依从者效应只描述会被曝光的用户，且公开样本经过非均匀抽样，不能外推到全部用户或原始业务量级"
+  },
+  "z": 1.959963984540054,
+  "bootstrap": {
+    "n_boot": 2000,
+    "seconds": 571.6,
+    "seconds_per_rep": 0.286,
+    "methods": {
+      "linearized": "影响函数线性化 SE，策略视为固定（主结果口径，02b 冻结）",
+      "bootstrap_recompute": "每次重抽样后两个模型分别重算 Top-B% 切点与并列份额（每批用户内选前 B%）",
+      "bootstrap_fixed": "选中概率固定为全样本结果（按固定分数阈值投放），记录触达率漂移"
+    },
+    "budgets": {
+      "0.1": {
+        "hajek_recompute": {
+          "observed": 0.0009545937175677241,
+          "ci_low": 0.0006122838413588633,
+          "ci_high": 0.0013238623381265314,
+          "sd": 0.00018052215437320247,
+          "p_value": 0.0009995002498750624,
+          "ci_endpoint_mc_halfwidth": 2.203688270157461e-05,
+          "p_mc_se": 0.0007065766940416171
+        },
+        "dr_recompute": {
+          "observed": 0.000891855181298762,
+          "ci_low": 0.0005918632528677343,
+          "ci_high": 0.0011924958649026413,
+          "sd": 0.0001527428228642753,
+          "p_value": 0.0009995002498750624,
+          "ci_endpoint_mc_halfwidth": 2.2848469415793788e-05,
+          "p_mc_se": 0.0007065766940416171
+        },
+        "hajek_fixed": {
+          "observed": 0.0009545937175677241,
+          "ci_low": 0.0006107889281617382,
+          "ci_high": 0.001314718478495501,
+          "sd": 0.0001800352639467135,
+          "p_value": 0.0009995002498750624,
+          "ci_endpoint_mc_halfwidth": 2.2464368932582218e-05,
+          "p_mc_se": 0.0007065766940416171
+        },
+        "dr_fixed": {
+          "observed": 0.000891855181298762,
+          "ci_low": 0.0005886361405084594,
+          "ci_high": 0.001187243633469963,
+          "sd": 0.0001522472557985821,
+          "p_value": 0.0009995002498750624,
+          "ci_endpoint_mc_halfwidth": 1.9775676658066038e-05,
+          "p_mc_se": 0.0007065766940416171
+        },
+        "share_fixed_b": {
+          "target": 0.1,
+          "p05": 0.09970421174576231,
+          "p95": 0.1002997762095397,
+          "max_abs_drift": 0.0005579560781267257
+        }
+      },
+      "0.2": {
+        "hajek_recompute": {
+          "observed": 0.0002156102542521729,
+          "ci_low": -7.244218261540612e-05,
+          "ci_high": 0.0005167430034318406,
+          "sd": 0.0001486549068208922,
+          "p_value": 0.1409295352323838,
+          "ci_endpoint_mc_halfwidth": 2.272974383260226e-05,
+          "p_mc_se": 0.007780372784499728
+        },
+        "dr_recompute": {
+          "observed": 0.0001710697106616036,
+          "ci_low": -7.404448454942833e-05,
+          "ci_high": 0.00041537158427317096,
+          "sd": 0.00012273065932683256,
+          "p_value": 0.16391804097951024,
+          "ci_endpoint_mc_halfwidth": 1.388239321387227e-05,
+          "p_mc_se": 0.008277950133364836
+        },
+        "hajek_fixed": {
+          "observed": 0.0002156102542521729,
+          "ci_low": -7.23385594506529e-05,
+          "ci_high": 0.0005108278053750844,
+          "sd": 0.00014860243152849662,
+          "p_value": 0.14192903548225888,
+          "ci_endpoint_mc_halfwidth": 2.2263986178990697e-05,
+          "p_mc_se": 0.007803370565638113
+        },
+        "dr_fixed": {
+          "observed": 0.0001710697106616036,
+          "ci_low": -7.092638426340315e-05,
+          "ci_high": 0.0004155285502393892,
+          "sd": 0.0001227327066394866,
+          "p_value": 0.15792103948025987,
+          "ci_endpoint_mc_halfwidth": 1.4971968992799102e-05,
+          "p_mc_se": 0.00815420090412709
+        },
+        "share_fixed_b": {
+          "target": 0.2,
+          "p05": 0.1996108470953558,
+          "p95": 0.20039309078696488,
+          "max_abs_drift": 0.000873344327929404
+        }
+      },
+      "0.3": {
+        "hajek_recompute": {
+          "observed": 4.716045454588452e-05,
+          "ci_low": -0.00022070359512407314,
+          "ci_high": 0.00032350286345182266,
+          "sd": 0.00013915707521697736,
+          "p_value": 0.7416291854072964,
+          "ci_endpoint_mc_halfwidth": 1.9438158939504013e-05,
+          "p_mc_se": 0.009788139168386563
+        },
+        "dr_recompute": {
+          "observed": 2.9892991237488904e-05,
+          "ci_low": -0.00019383799244545647,
+          "ci_high": 0.000246813490796651,
+          "sd": 0.00011320274723880241,
+          "p_value": 0.8095952023988006,
+          "ci_endpoint_mc_halfwidth": 1.7538328480802123e-05,
+          "p_mc_se": 0.008779259953197812
+        },
+        "hajek_fixed": {
+          "observed": 4.716045454588452e-05,
+          "ci_low": -0.00021876302470503968,
+          "ci_high": 0.0003264832479278436,
+          "sd": 0.00013911631426231802,
+          "p_value": 0.7326336831584208,
+          "ci_endpoint_mc_halfwidth": 2.044736845592532e-05,
+          "p_mc_se": 0.00989650366190372
+        },
+        "dr_fixed": {
+          "observed": 2.9892991237488904e-05,
+          "ci_low": -0.00019121976731269557,
+          "ci_high": 0.0002464507804900241,
+          "sd": 0.00011302958541914974,
+          "p_value": 0.784607696151924,
+          "ci_endpoint_mc_halfwidth": 1.691717855012301e-05,
+          "p_mc_se": 0.00919234625357134
+        },
+        "share_fixed_b": {
+          "target": 0.3,
+          "p05": 0.29955577039248993,
+          "p95": 0.30043983928003637,
+          "max_abs_drift": 0.0011236734683658378
+        }
+      },
+      "0.5": {
+        "hajek_recompute": {
+          "observed": 0.0001366060915437492,
+          "ci_low": -0.00011104654859488208,
+          "ci_high": 0.0003979676033538282,
+          "sd": 0.0001300123777913961,
+          "p_value": 0.26486756621689156,
+          "ci_endpoint_mc_halfwidth": 1.6228759764699147e-05,
+          "p_mc_se": 0.009866933124918606
+        },
+        "dr_recompute": {
+          "observed": 9.642123952475785e-05,
+          "ci_low": -9.461646686063612e-05,
+          "ci_high": 0.0002957042358236121,
+          "sd": 9.966284303828607e-05,
+          "p_value": 0.3098450774612694,
+          "ci_endpoint_mc_halfwidth": 1.2771900292834603e-05,
+          "p_mc_se": 0.01034023949031862
+        },
+        "hajek_fixed": {
+          "observed": 0.0001366060915437492,
+          "ci_low": -0.00011283538165276566,
+          "ci_high": 0.00039564096179124533,
+          "sd": 0.00013000523995798682,
+          "p_value": 0.26786606696651677,
+          "ci_endpoint_mc_halfwidth": 1.6345371457147234e-05,
+          "p_mc_se": 0.00990236934108212
+        },
+        "dr_fixed": {
+          "observed": 9.642123952475785e-05,
+          "ci_low": -9.494380015006098e-05,
+          "ci_high": 0.0002940256205920243,
+          "sd": 9.962515602842565e-05,
+          "p_value": 0.31284357821089454,
+          "ci_endpoint_mc_halfwidth": 1.369894496585115e-05,
+          "p_mc_se": 0.010367556939392676
+        },
+        "share_fixed_b": {
+          "target": 0.5,
+          "p05": 0.49951319669525057,
+          "p95": 0.5004720391637651,
+          "max_abs_drift": 0.0009776487082913121
+        }
+      }
+    },
+    "agreement": {
+      "0.1:hajek": {
+        "ci_covers_zero": {
+          "linearized": false,
+          "recompute": false,
+          "fixed": false
+        },
+        "same_conclusion": true,
+        "sd_ratio_recompute_vs_linearized": 0.9590433652801703
+      },
+      "0.1:dr": {
+        "ci_covers_zero": {
+          "linearized": false,
+          "recompute": false,
+          "fixed": false
+        },
+        "same_conclusion": true,
+        "sd_ratio_recompute_vs_linearized": 0.9997229169965516
+      },
+      "0.2:hajek": {
+        "ci_covers_zero": {
+          "linearized": true,
+          "recompute": true,
+          "fixed": true
+        },
+        "same_conclusion": true,
+        "sd_ratio_recompute_vs_linearized": 0.9773177974001165
+      },
+      "0.2:dr": {
+        "ci_covers_zero": {
+          "linearized": true,
+          "recompute": true,
+          "fixed": true
+        },
+        "same_conclusion": true,
+        "sd_ratio_recompute_vs_linearized": 1.0042796382429762
+      },
+      "0.3:hajek": {
+        "ci_covers_zero": {
+          "linearized": true,
+          "recompute": true,
+          "fixed": true
+        },
+        "same_conclusion": true,
+        "sd_ratio_recompute_vs_linearized": 0.9919706108730377
+      },
+      "0.3:dr": {
+        "ci_covers_zero": {
+          "linearized": true,
+          "recompute": true,
+          "fixed": true
+        },
+        "same_conclusion": true,
+        "sd_ratio_recompute_vs_linearized": 1.0234108661952164
+      },
+      "0.5:hajek": {
+        "ci_covers_zero": {
+          "linearized": true,
+          "recompute": true,
+          "fixed": true
+        },
+        "same_conclusion": true,
+        "sd_ratio_recompute_vs_linearized": 1.0106370749232643
+      },
+      "0.5:dr": {
+        "ci_covers_zero": {
+          "linearized": true,
+          "recompute": true,
+          "fixed": true
+        },
+        "same_conclusion": true,
+        "sd_ratio_recompute_vs_linearized": 1.015497991331424
+      }
+    },
+    "all_same_conclusion": true,
+    "max_ci_mc_halfwidth": 2.2848469415793788e-05
+  },
+  "notes": [
+    "SE 为独立行近似，未计入 nuisance 估计误差与策略选择的不确定性",
+    "主估计器在 02b 冻结为 Hájek；DR / DM 只作并行评估，不因 Test 上更显著而改为主口径"
+  ]
+}

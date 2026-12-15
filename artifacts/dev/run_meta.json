@@ -1,61 +1,83 @@
 {
   "stages": {
     "01_rct_audit_and_split": {
-      "seconds": 17.23,
-      "peak_rss_gb": 2.036,
+      "seconds": 21.29,
+      "peak_rss_gb": 2.875,
       "n_loaded": 1000000,
       "sampling_ratio": 0.07153284587990837,
       "n_split": {
         "train": 600000,
-        "valid": 200000,
+        "model_valid": 100000,
+        "policy_valid": 100000,
         "test": 200000
       }
     },
     "02_baseline_vs_uplift": {
-      "seconds": 266.2,
-      "peak_rss_gb": 1.43,
+      "seconds": 269.48,
+      "peak_rss_gb": 1.726,
       "n_train": 600000,
       "model_seconds": {
-        "response": 3.07,
-        "s_learner": 3.56,
-        "t_learner": 4.41,
-        "x_learner": 6.1,
-        "dr_learner": 4.38,
-        "ipw_to": 4.18,
-        "causal_forest": 29.42
+        "response": 3.3,
+        "s_learner": 3.54,
+        "t_learner": 4.77,
+        "x_learner": 6.68,
+        "dr_learner": 3.9,
+        "ipw_to": 3.51,
+        "causal_forest": 27.05,
+        "dragonnet": 11.59
       }
     },
     "03_evaluation_and_bootstrap": {
-      "seconds": 100.76,
-      "peak_rss_gb": 0.832,
-      "champion": "dragonnet",
-      "n_boot": 500,
-      "bootstrap_seconds": 52.3
+      "seconds": 897.99,
+      "peak_rss_gb": 0.817,
+      "champion": "causal_forest",
+      "n_boot": 2000,
+      "bootstrap_seconds": 636.0
     },
     "04_segment_profiling": {
-      "seconds": 0.72,
-      "peak_rss_gb": 0.475,
-      "champion": "dragonnet",
-      "surrogate_r2": 0.649250913761739
+      "seconds": 1.45,
+      "peak_rss_gb": 0.667,
+      "champion": "causal_forest",
+      "surrogate_r2": 0.6625911913599356
     },
     "05_budget_optimization": {
-      "seconds": 7.19,
-      "peak_rss_gb": 0.56,
-      "champion": "dragonnet"
+      "seconds": 32.58,
+      "peak_rss_gb": 0.766,
+      "champion": "causal_forest"
     },
     "06_online_ab_plan": {
-      "seconds": 3.24,
-      "peak_rss_gb": 0.462,
-      "champion": "dragonnet",
-      "cuped_reduction": 0.3337322641142444
+      "seconds": 11.29,
+      "peak_rss_gb": 0.705,
+      "champion": "causal_forest",
+      "cuped_reduction": 0.33222461570196826
     },
     "02_baseline_vs_uplift[dragonnet]": {
-      "seconds": 15.89,
-      "peak_rss_gb": 0.996,
+      "seconds": 46.44,
+      "peak_rss_gb": 1.07,
       "n_train": 600000,
       "model_seconds": {
-        "dragonnet": 8.26
+        "dragonnet": 25.85
       }
+    },
+    "02b_select_and_freeze": {
+      "seconds": 3.52,
+      "peak_rss_gb": 0.529,
+      "run_id": "dev-f2e625aa2e92",
+      "decision_sha256": "a27aca2318ab28e2b2fc3fe4f629d8373cde44e3003c32c8c3ddb42e8bd662d7",
+      "champion": "causal_forest",
+      "budget_fraction": 0.3
+    },
+    "07_policy_evaluation": {
+      "seconds": 34.35,
+      "peak_rss_gb": 0.935,
+      "budget_frac": 0.3,
+      "dr_delta": -0.0009363982785888178,
+      "hajek_delta": -0.000898203508019696
+    },
+    "08_robustness": {
+      "seconds": 465.23,
+      "peak_rss_gb": 3.03,
+      "runs": 10
     }
   },
   "hardware": {
@@ -64,7 +86,7 @@
     "cpu_count": 10,
     "python": "3.12.16",
     "memory_total_gb": 17.179869184,
-    "memory_available_gb": 4.567023616,
+    "memory_available_gb": 6.491275264,
     "packages": {
       "numpy": "2.3.5",
       "pandas": "3.1.2",
@@ -72,7 +94,8 @@
       "sklearn": "1.9.1",
       "lightgbm": "4.7.0",
       "econml": "0.17.1",
-      "pyarrow": "26.0.1"
+      "pyarrow": "26.0.1",
+      "torch": "2.15.0"
     }
   }
 }

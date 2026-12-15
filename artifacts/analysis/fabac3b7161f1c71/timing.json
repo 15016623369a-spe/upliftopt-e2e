@@ -1,0 +1,9 @@
+{
+  "seconds": 945.6,
+  "bootstrap_seconds": 937.4,
+  "git": {
+    "commit": "cc5354489db63c56b57d00387f319462fc547cd2",
+    "dirty": false
+  },
+  "finished_at_unix": 1797328093
+}
