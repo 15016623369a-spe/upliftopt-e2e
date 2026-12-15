@@ -9,6 +9,7 @@
   python scripts/archive_run.py --full --verify-only            # 只校验（清单哈希、冻结策略、报告图片）
   python scripts/archive_run.py --full --baseline-only          # 归档当前 V2 运行（产物 + 冻结目录 + 报告 + README + 配置）
   python scripts/archive_run.py --full --analysis <analysis_id> # 校验并归档一个新增分析，写入 analysis/accepted.json
+  python scripts/archive_run.py --full --release                # 最终发布快照：基线文件 + 已接受的分析
   python scripts/archive_run.py --full --verify-snapshot <id>   # 用快照清单核对当前工作区文件
 """
 from __future__ import annotations
@@ -205,6 +206,7 @@ def main() -> None:
     act = ap.add_mutually_exclusive_group(required=True)
     act.add_argument("--verify-only", action="store_true")
     act.add_argument("--baseline-only", action="store_true")
+    act.add_argument("--release", action="store_true")
     act.add_argument("--analysis", metavar="ANALYSIS_ID")
     act.add_argument("--verify-snapshot", metavar="SNAPSHOT_ID")
     a = ap.parse_args()
@@ -223,7 +225,16 @@ def main() -> None:
         print(f"verified ({mode})")
         return
     pol = _load(art_dir(ROOT, mode) / "frozen_policy.json")
-    if a.baseline_only:
+    if a.release:
+        acc = art_dir(ROOT, mode) / "analysis" / "accepted.json"
+        files, ids = set(baseline_files(ROOT, mode)), {}
+        for name, v in (_load(acc) if acc.exists() else {}).items():
+            files |= {f.resolve() for f in analysis_files(ROOT, mode, v["analysis_id"])[0]}
+            ids[name] = v["analysis_id"]
+        if acc.exists():
+            files.add(acc.resolve())
+        snap = archive(ROOT, mode, sorted(files), "release", pol["run_id"], {"decision_sha256": pol["decision_sha256"], "analyses": ids})
+    elif a.baseline_only:
         snap = archive(ROOT, mode, baseline_files(ROOT, mode), "baseline", pol["run_id"],
                        {"decision_sha256": pol["decision_sha256"]})
     else:

@@ -18,3 +18,4 @@ artifacts/**/archive/**/*
 !artifacts/**/archive/**/
 !artifacts/**/archive/**/snapshot.json
 !artifacts/**/archive/**/LATEST_*.json
+artifacts/archive/smoke/

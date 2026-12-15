@@ -117,6 +117,135 @@ def bench_text(path: Path) -> str:
     return head + "。"
 
 
+def accepted_analyses(art: Path) -> dict[str, Path]:
+    """只读取归档步骤显式接受的分析（analysis/accepted.json），不按修改时间挑选。"""
+    p = art / "analysis" / "accepted.json"
+    return {k: art / "analysis" / v["analysis_id"] for k, v in load_json(p).items()} if p.exists() else {}
+
+
+def cover_txt(lo: float, hi: float) -> str:
+    return "区间不含 0（为正）" if lo > 0 else "区间不含 0（为负）" if hi < 0 else "区间跨 0"
+
+
+def gap_bullet(G: dict) -> str:
+    """README：分歧分解一句话（冻结预算），不替换主结果。"""
+    g = G["primary"]
+    near = g["gap_mean_ci_low"] <= 0 <= g["gap_mean_ci_high"]
+    gi, go = g["contrib_in"], -g["contrib_out"]
+    offset = "两者接近、大部分相抵，" if max(abs(gi), abs(go)) > 0 and abs(gi - go) < 0.25 * max(abs(gi), abs(go)) else ""
+    return (f"- **排序优势为什么没变成收益**：冻结的 {G['primary_budget']:.0%} 预算下，两种策略各自换掉约 {g['swap_mass_in'] / 1e4:.1f} 万人（选中名单重合 {pct(g['common_share_of_b_selected'], 1)}）。"
+            f"换入人群的估计增益约 {intc(g['contrib_in'] * g['n'])} 次访问，放弃人群原本约 {intc(-g['contrib_out'] * g['n'])} 次，{offset}"
+            f"净 {g['total_dr_count']:+,.0f} 次，人均增益差 {g['gap_mean_in_minus_out'] * 100:+.3f} pp（95% CI {ci(g['gap_mean_ci_low'] * 100, g['gap_mean_ci_high'] * 100, lambda v: f'{v:+.3f}')}，{'跨 0' if near else '不含 0'}）。")
+
+
+def money_bullet(M: dict) -> str:
+    """README：同货币预算参考对照一句话；即使附录里有显著格子，也只报告预先写定的参考对照，不替换主结果。"""
+    r = M["reference"]
+    b = r["batch_bootstrap"]
+    return (f"- **同一资金上限的回顾性对照**（模拟成本，V = {r['value_per_visit']:g} / 次访问）：预先写定的参考对照是独立随机成本、资金上限 {r['definition']['budget_fraction']:.0%}，"
+            f"按 增益/成本 与按 响应/成本 选人的离线净收益差为每千人 {r['d_net_profit_per_1k']:+.2f}（批次级 Bootstrap 95% CI {ci(*b['ci_per_1k'], lambda v: f'{v:+.2f}')}，{cover_txt(*b['ci'])}）。"
+            "它不替换上面的冻结主结果。")
+
+
+def v21_appendix(art: Path, imgp: str) -> str:
+    """附录 B / C：决策分歧分解与同货币预算实验。"""
+    import pandas as pd
+    acc = accepted_analyses(art)
+    out: list[str] = []
+    w = out.append
+    GN = {"common": "共同选中", "switch_in": "B 新增", "switch_out": "B 放弃", "neither": "共同未选"}
+    if "policy_gap" in acc:
+        d = acc["policy_gap"]
+        G, T = load_json(d / "policy_gap_summary.json"), pd.read_csv(d / "policy_gap.csv")
+        g, n = G["primary"], G["primary"]["n"]
+        A, Bm = LBL.get(G["policy_a"], G["policy_a"]), LBL.get(G["policy_b"], G["policy_b"])
+        w(f"## 附录 B. 排序优势为什么没有变成策略收益（`09_policy_gap.py`，分析 `{G['analysis_id']}`）\n")
+        w(f"Qini 汇总所有投放深度的排序表现，并不保证在某一个切点上有收益。这里把同人数策略的配对 DR 差拆成两部分：{Bm}（B）比 {A}（A）多选的人带来的增益，"
+          "减去 B 放弃的人原本的增益；共同选中与共同未选的人在差值中相消。并列得分按比例分摊，一个“用户当量”是概率质量 1。"
+          f"每一档都与 `dr_pair` 和 `policy_value.csv` 对账到舍入误差。区间为重算切点的 {intc(G['n_boot'])} 次配对 Bootstrap。这份 Test 在 V1 已被看过，本附录是回顾性解释。\n")
+        rows = []
+        for r in T.to_dict("records"):
+            star = " ★" if r["role"] == "primary" else ""
+            f = lambda k, sg=1: f"{sg * r[k] * n:,.0f} {ci(*sorted((sg * r[k + '_ci_low'] * n, sg * r[k + '_ci_high'] * n)), lambda v: f'{v:,.0f}')}"  # noqa: B023,E731
+            rows.append([f"{r['budget_frac']:.0%}{star}", intc(r["swap_mass_in"]), pct(r["common_share_of_b_selected"], 1), f("contrib_in"), f("contrib_out", -1),
+                         f"{r['total_dr_count']:+,.0f} {ci(r['total_ci_low'] * n, r['total_ci_high'] * n, lambda v: f'{v:+,.0f}')}",
+                         f"{r['gap_mean_in_minus_out'] * 100:+.3f} {ci(r['gap_mean_ci_low'] * 100, r['gap_mean_ci_high'] * 100, lambda v: f'{v:+.3f}')}"])
+        w(table(["人数预算", "每侧交换的用户当量", "共同选中占比", "换入增益（访问数）[95% CI]", "换出机会成本（访问数）[95% CI]", "净差（访问数）[95% CI]",
+                 "换入 − 换出 人均增益差（pp）[95% CI]"], rows))
+        w(f"\n★ 为冻结预算。冻结预算下四组用户的构成（分母为全体 {intc(n)} 人）：\n")
+        w(table(["组别", "概率质量占比", "非零权重行数", "处理 / 对照行数", "对照臂有效样本量", "平均响应得分", "平均预测增益", "平均 DR 增益 ± SE（pp）"],
+                [[GN[q["group"]], pct(q["mass_share"], 2), intc(q["n_nonzero"]), f"{intc(q['n_treated'])} / {intc(q['n_control'])}", intc(q["ess_control_ipw"]),
+                  num(q["response_score_mean"]), f"{q['uplift_pred_mean'] * 100:+.3f} pp",
+                  "不可估计" if q["psi_mean"] is None else f"{q['psi_mean'] * 100:+.3f} ± {q['psi_mean_se'] * 100:.3f}"] for q in G["groups_primary"]]))
+        by = {q["group"]: q for q in G["groups_primary"]}
+        pred_gap, dr_gap = by["switch_in"]["uplift_pred_mean"] - by["switch_out"]["uplift_pred_mean"], g["gap_mean_in_minus_out"]
+        w(f"\n冻结预算下两种策略确实换掉了一批人（每侧 {intc(g['swap_mass_in'])} 个用户当量，占各自选中名单的 {pct(1 - g['common_share_of_b_selected'], 1)}），并非因为名单相同才没有差异。"
+          f"冠军模型预测换入人群的增益比换出人群高 {pred_gap * 100:.3f} pp；DR 估计的差为 {dr_gap * 100:+.3f} pp"
+          f"（95% CI {ci(g['gap_mean_ci_low'] * 100, g['gap_mean_ci_high'] * 100, lambda v: f'{v:+.3f}')}，{cover_txt(g['gap_mean_ci_low'], g['gap_mean_ci_high'])}）："
+          + (f"在 {G['primary_budget']:.0%} 这一深度，数据不足以确认模型预测的边际差异" + ("，点估计也明显小于模型预测。" if dr_gap < 0.5 * pred_gap else "。")
+             if g["gap_mean_ci_low"] <= 0 else f"在 {G['primary_budget']:.0%} 这一深度，数据支持换入人群的平均增益更高。"))
+        oth = [r for r in T.to_dict("records") if r["role"] != "primary"]
+        sig_b = [f"{r['budget_frac']:.0%}" for r in oth if r["total_ci_low"] > 0 or r["total_ci_high"] < 0]
+        w((f"探索性的 {'、'.join(sig_b)} 预算下净差的区间不含 0，排序优势集中在名单头部；" if sig_b else "其余预算下净差的区间也都跨 0；")
+          + "这些档位是在看过 Test 之后比较的，只能作为独立复验的线索。组内均值是观察平均，不是每个用户的真实反事实；区间跨 0 也不等于两种策略等效。")
+        if g.get("warnings") and isinstance(g["warnings"], str):
+            w(f"支持度警告：{g['warnings']}。")
+        w(f"\n![gap]({imgp}analysis/{d.name}/policy_gap.png)\n\n![switch]({imgp}analysis/{d.name}/switch_contribution.png)\n")
+    if "monetary" in acc:
+        d = acc["monetary"]
+        M, PT, CD, VS = load_json(d / "monetary_summary.json"), pd.read_csv(d / "monetary_pairs.csv"), pd.read_csv(d / "cost_diagnostics.csv"), pd.read_csv(d / "value_sensitivity.csv")
+        PO = pd.read_csv(d / "monetary_policy.csv")
+        r = M["reference"]
+        b, n, V = r["batch_bootstrap"], r["n_users"], r["value_per_visit"]
+        bf = r["definition"]["budget_fraction"]
+        SN = {"fixed": "固定成本", "independent": "独立随机成本", "positive": "与响应正相关（V2 假设）", "negative": "与响应负相关"}
+        k1 = lambda v: f"{v / n * 1000:+.2f}"                # noqa: E731
+        w(f"## 附录 C. 同一资金上限下的比较（`10_monetary_budget.py`，分析 `{M['analysis_id']}`）\n")
+        w("问题：花同样多的钱，按预测增益选人是否比按预测响应选人带来更高的离线估计净收益，差异有多少来自成本假设和分配规则？"
+          "四种规则只改变排序（响应 r、增益 τ̂、r/c、V·τ̂/c），共用同一批用户、同一个逐用户整数成本向量、同一资金上限、同一并列哈希和同一“放不下就跳过”的补齐逻辑，"
+          "也不给增益规则单独加正收益过滤器。资金上限 = 预算比例 × 同一场景下全员触达总成本，与“触达 30% 的人”是不同的约束。"
+          f"净收益 P = V·I − S：I 为 DR 相对不投放的增量访问，S 为实际模拟支出，V = {V:g} / 次访问。成本是模拟假设，不是采购价，净收益也不是线上利润。\n")
+        w("**参考对照（运行前写入 `configs/monetary_analysis.yaml`）**："
+          f"独立随机成本、资金上限 {bf:.0%}、V·τ̂/c − r/c，对 {len(r['cost_seeds'])} 个成本种子逐用户取平均。\n")
+        w(table(["量", "取值"], [
+            ["净收益差 ΔP（B − A）", f"{r['d_net_profit']:+,.1f}（每千人 {k1(r['d_net_profit'])}）"],
+            [f"批次级 Bootstrap 95% CI（{intc(b['n_boot'])} 次）", f"每千人 {ci(*b['ci_per_1k'], lambda v: f'{v:+.2f}')}，{cover_txt(*b['ci'])}"],
+            ["固定名单诊断区间", f"每千人 {ci(*(v / n * 1000 for v in r['fixed_list_ci']), lambda v: f'{v:+.2f}')}"],
+            ["成本种子间范围（不是抽样区间）", f"每千人 {ci(*(v / n * 1000 for v in r['cost_seed_range']), lambda v: f'{v:+.2f}')}"],
+            ["增量访问差 ΔI", f"{r['d_visits']:+,.0f} {ci(*b['d_visits_ci'], lambda v: f'{v:+,.0f}')}"],
+            ["A / B 实际支出", f"{r['spend_a']:,.1f} / {r['spend_b']:,.1f}"],
+            ["A / B 触达人数", f"{intc(r['n_selected_a'])} / {intc(r['n_selected_b'])}"]]))
+        w(f"\n批次级 Bootstrap 对用户有放回抽样，A / B 与全部成本场景共享同一组抽样，每轮重算总成本、资金上限与选择边界；同一用户的多个成本场景先取平均，样本量仍是 {intc(n)}。\n")
+        F = M["family_main_pair"]
+        budgets = M["config"]["budget_fractions"]
+        w("**四种成本场景 × 四档资金上限：V·τ̂/c − r/c 的净收益差（每千人）**\n")
+        w(table(["成本场景", "成本与响应得分的相关"] + [f"{x:.0%}" for x in budgets],
+                [[SN[sc], "—" if CD.loc[CD["cost_scenario"] == sc, "corr_response_score"].isna().all() else f"{CD.loc[CD['cost_scenario'] == sc, 'corr_response_score'].mean():+.2f}"]
+                 + [f"{k1(F[f'{sc}@{x:.0%}']['d_net_profit'])} {ci(F[f'{sc}@{x:.0%}']['ci_low'] / n * 1000, F[f'{sc}@{x:.0%}']['ci_high'] / n * 1000, lambda v: f'{v:+.2f}')}"
+                    + (" †" if F[f"{sc}@{x:.0%}"]["significant_holm"] else "") for x in budgets] for sc in M["config"]["cost_scenarios"]]))
+        sig = [k for k, v in F.items() if v["significant_holm"]]
+        w(f"\n区间为固定名单的线性化诊断区间；† 表示在预先列出的 {len(F)} 项检验族内 Holm 校正后 p < 0.05（{'、'.join(sig) if sig else '无'}）。这些格子是敏感性分析，不能从中挑一个替换参考对照。\n")
+        at = {sc: F[f"{sc}@{bf:.0%}"]["d_net_profit"] / n * 1000 for sc in M["config"]["cost_scenarios"]}
+        w(f"资金上限 {bf:.0%} 时四种成本构造下的点估计为 " + "、".join(f"{SN[k]} {v:+.2f}" for k, v in at.items())
+          + ("，方向一致。" if len({v > 0 for v in at.values()}) == 1 else "，方向随成本假设改变：结论对“谁更贵”的人为设定敏感。"))
+        g = PT[(PT["cost_scenario"] == r["definition"]["cost"]) & np_close(PT["budget_frac"], bf)].groupby("pair")["d_net_profit_per_1k"].mean()
+        w(f"同一参考设定下，把成本纳入排序本身的作用：响应规则从 r 换成 r/c 为每千人 {g['cost_adjust_response']:+.2f}，增益规则从 τ̂ 换成 V·τ̂/c 为 {g['cost_adjust_uplift']:+.2f}；"
+          f"两种规则都不看成本时 τ̂ − r 为 {g['raw_ranking']:+.2f}。"
+          + ("成本信息带来的改善大于换用增益模型带来的差异，不能把它算作 Uplift 的功劳。" if min(g["cost_adjust_response"], g["cost_adjust_uplift"]) > abs(g["main"]) else ""))
+        neg = PO[(PO["policy"] == "uplift_per_cost") & (PO["cost_scenario"] == r["definition"]["cost"])].groupby("budget_frac")["n_selected_negative_uplift"].mean()
+        w("独立成本下 V·τ̂/c 规则选中的预测负增益人数：" + "、".join(f"{k:.0%} 上限 {intc(v)} 人" for k, v in neg.items()) + "（未加过滤器，如实记录）。\n")
+        vs = VS[(VS["cost_scenario"] == r["definition"]["cost"]) & np_close(VS["budget_frac"], bf) & (VS["pair"] == "main")].groupby("value_per_visit")["d_net_profit_per_1k"].mean()
+        w("**单位访问价值敏感性**（四种规则的名单不随 V 改变，直接复算）：参考设定的 ΔP 为 " + "、".join(f"V = {v:g} 时每千人 {x:+.2f}" for v, x in vs.items()) + "。"
+          + ("两种规则的实际支出几乎相同，因此 ΔP 近似与 V 成正比，改变 V 不会改变方向。\n" if abs(r["d_spend"]) < 0.01 * max(r["spend_a"], 1e-9) else "\n"))
+        w(f"![profit]({imgp}analysis/{d.name}/net_profit_by_budget.png)\n")
+        w("**边界**：" + "；".join(M["limits"]) + "。\n")
+    return "\n".join(out)
+
+
+def np_close(s, v):
+    return (s - v).abs() < 1e-9
+
+
 def build(mode: str) -> str:
     art = ROOT / "artifacts" / ("." if mode == "full" else mode)
     cfg = load_config()
@@ -795,8 +924,8 @@ def build(mode: str) -> str:
                     ld = lin[f"population_{est}_diff"] / lin["n_users"]
                     cells = [f"{b:.0%}" + (" ★" if abs(b - PE["budget_frac"]) < 1e-12 else ""), {"hajek": "Hájek", "dr": "DR"}[est],
                              f"{pp(ld, 3)} {ci((ld - 1.96 * lse) * 100, (ld + 1.96 * lse) * 100, lambda v: f'{v:+.3f}')}"]
-                    for mode in ("recompute", "fixed"):
-                        q = bb[f"{est}_{mode}"]
+                    for bm in ("recompute", "fixed"):          # 不能叫 mode：会覆盖运行模式，后文附录与负结果会静默消失
+                        q = bb[f"{est}_{bm}"]
                         cells.append(f"{ci(q['ci_low'] * 100, q['ci_high'] * 100, lambda v: f'{v:+.3f}')}（SD/线性化 SE = {q['sd'] / lse:.2f}）")
                     sh = bb["share_fixed_b"]
                     cells.append(f"{pct(sh['p05'], 2)} – {pct(sh['p95'], 2)}" if est == "hajek" else "")
@@ -967,8 +1096,27 @@ def build(mode: str) -> str:
             w(f"\n只换训练种子时，各模型前 {RB['budget_frac']:.0%} 人群与种子 {RB['seeds'][0]} 的最小期望重合度："
               + "、".join(f"{LBL.get(k, k)} {pct(v, 1)}" for k, v in ts["top_overlap_min"].items()) + "。")
         w(f"\n![seeds]({'../artifacts/' + RB['_meta']['mode'] + '/' if mode == 'full' else ''}robustness_seeds.png)\n")
+        FC = RB.get("fixed_model_comparison")
+        if FC:
+            w("**固定模型与轮次冠军对照**（`seed_model_comparison.csv`）：上面的负值来自“每轮重新选出的冠军”，而冠军多数不是 X-Learner。"
+              "因此在同一轮、同一批预测上，把固定的 X / T / DR-Learner 也分别与 Response 比较（冻结的人数预算，DR）：\n")
+            rows = []
+            for kind, g in FC.items():
+                for k, v in g.items():
+                    nm = LBL.get(k.split(":")[1], k) + "（固定）" if k.startswith("fixed:") else "轮次冠军（" + "、".join(f"{LBL.get(a, a)} ×{b}" for a, b in v["champion_counts"].items()) + "）"
+                    rows.append([{"training_seed": "训练种子", "split_seed": "切分种子"}[kind], nm, f"{v['dr_diff_mean'] * 100:+.3f} {ci(v['dr_diff_min'] * 100, v['dr_diff_max'] * 100, lambda x: f'{x:+.3f}')}",
+                                 f"{v['dr_positive']} / {v['runs']}", f"{v['ci_crosses_zero']} / {v['runs']}", f"{v['qini_diff_mean']:+.4f}", pct(v["overlap_mean"], 1)])
+            w(table(["随机性来源", "模型", "DR 差均值 [最小, 最大]（pp）", "点估计为正的轮数", "95% 区间跨 0 的轮数", "平均 ΔQini", "与 Response 名单重合"], rows))
+            xq = [g["fixed:x_learner"]["qini_diff_mean"] for g in FC.values() if "fixed:x_learner" in g]
+            xd = [g["fixed:x_learner"]["dr_diff_mean"] for g in FC.values() if "fixed:x_learner" in g]
+            w(("\n固定 X-Learner 在两类种子下的平均差同样为负，所以 Dev 的负值不只是“每轮换冠军”造成的；" if max(xd) < 0 else "\n固定 X-Learner 的平均差并非都为负，Dev 的负值部分来自每轮重新选冠军；")
+              + (f"在 {intc(RB['n_rows'])} 行的规模上，它相对 Response 的 Qini 优势也没有出现（平均 ΔQini {min(xq):+.4f} 到 {max(xq):+.4f}），与全量结果的差别更像样本规模问题。" if max(xq) < 0 else "")
+              + "多数单轮区间跨 0，各轮又重复使用同一批样本，因此这既不是多次独立失败，也不能推断全量 X-Learner 有害。本项目没有做训练规模的学习曲线。\n")
+    app = v21_appendix(art, IMGP)
+    if app:
+        w(app)
     w("## 9. 复现与产物索引\n")
-    w("```bash\nconda env create -f environment.yml && conda activate uplift\npytest -v\nbash scripts/run_all.sh --full\npython experiments/08_robustness.py --dev   # 稳定性附录\n```\n")
+    w("```bash\nconda env create -f environment.yml && conda activate uplift\npytest -v\nbash scripts/run_all.sh --full\npython experiments/08_robustness.py --dev   # 稳定性附录\npython experiments/09_policy_gap.py --full   # 附录 B，只读\npython experiments/10_monetary_budget.py --full --config configs/monetary_analysis.yaml   # 附录 C，只读\npython scripts/archive_run.py --full --verify-only\n```\n")
     w(table(["阶段", "耗时（秒）", "峰值内存（GB）"], [[k, f"{v['seconds']:.0f}", f"{v['peak_rss_gb']:.2f}"] for k, v in R["stages"].items()]))
     w("\n| 产物 | 内容 |\n|---|---|\n"
       "| `rct_audit.json` | SRM、SMD/KS、ITT、LATE、依从者分解、切分核查、Hillstrom 审计 |\n"
@@ -982,6 +1130,8 @@ def build(mode: str) -> str:
       "| `run_meta.json`、`manifest.json` | 各阶段耗时、峰值内存、硬件与包版本；运行清单（数据来源、代码、环境、冻结策略与全部产物指纹） |\n"
       "| `budget_optimization.json → dual_and_pacing`、`pacing_trials.csv`、`pacing_stress.png` | 最优性证书、MILP 基准、压力测试逐次结果 |\n"
       "| `artifacts/dev/robustness.json`、`seed_summary.csv` | 稳定性附录（训练种子 / 切分种子） |\n"
+      "| `analysis/<analysis_id>/`（`accepted.json` 指明已接受的编号） | 09 决策分歧分解：`policy_gap.csv`、`switch_groups.csv`；10 同货币预算：`monetary_policy.csv`（128 行）、`monetary_pairs.csv`、`cost_diagnostics.csv`、`value_sensitivity.csv`、`monetary_summary.json` |\n"
+      "| `archive/<mode>/<run_id>/<snapshot_id>/snapshot.json` | 归档快照清单（相对路径、字节数、SHA256） |\n"
       "| `reports/archive/causal_uplift_report_v1.md` | V1 报告（策略冻结前），仅作对照 |")
     w("\n## 参考资料\n")
     w(f"1. Criteo AI Lab，*Criteo Uplift Prediction Dataset*（数据说明与勘误）：<{CRITEO_PAGE}>。数据由多个增量实验拼接而成；"
@@ -1037,6 +1187,11 @@ def readme_block(mode: str) -> str:
                  "这是特定仿真场景下的相对表现，理论最优性与真实投放收益需分别验证。")
     ex = exploratory_text(P)
     L.append(f"- **上线主结果**：{primary_text(P)}。" + (f"{ex}。" if ex else "") + f"以上均为离线估计；{TEST_SEEN_SHORT}")
+    acc = accepted_analyses(art)
+    if "policy_gap" in acc:
+        L.append(gap_bullet(load_json(acc["policy_gap"] / "policy_gap_summary.json")))
+    if "monetary" in acc:
+        L.append(money_bullet(load_json(acc["monetary"] / "monetary_summary.json")))
     pre = "artifacts/" if mode == "full" else f"artifacts/{mode}/"
     L += ["", f"![Qini 与 Uplift 曲线]({pre}qini_auuc_curves_test.png)", "",
           f"![预算效率前沿]({pre}budget_frontier_criteo.png)", ""]

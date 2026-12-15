@@ -78,7 +78,9 @@ bash scripts/run_all.sh --full
 | `05_budget_optimization.py` | e(X) 加权预算前沿（增量 / ROI / iCAC）、V×C 敏感性、Hillstrom 多臂 LP vs 贪心 vs 对偶、百万级拉格朗日对偶（含精确 LP 交叉验证）、24 时段在线 Pacing（静态 / 在线对偶梯度 / PID / 全知上界） | `budget_optimization.json`、`budget_frontier_criteo.png`、`online_pacing_simulation.png`、`lp_allocation_hillstrom.png`、`sensitivity_*.png` |
 | `06_online_ab_plan.py` | 冻结预算下的主结果（e(X) 加权 Hájek，与 5.1 节交叉断言）、探索性预算扫描（单列，不替换主结果）、MDE 样本量与天数、CUPED（CUPAC）与 2000 次仿真、灰度门禁参数 | `ab_plan.json`、`ab_sample_size_cuped.png` |
 | `07_policy_evaluation.py` | 同一对冻结策略上 DM / Hájek / DR（AIPW）并列，两种绝对增量口径对账；重叠性、加权前后 SMD、ESS、决策不一致人群、倾向模型（常数 / 逻辑回归 / LightGBM）× 裁剪敏感性、同一权重下的 ITT / 曝光一阶段 / Wald；线性化区间与配对 Bootstrap（重算切点 / 固定阈值）区间对照 | `policy_evaluation.json`、`policy_value.csv`、`estimator_reconciliation.csv`、`propensity_sensitivity.csv`、`policy_value_bootstrap.csv`、`policy_value_estimators.png` |
-| `08_robustness.py` | 稳定性附录（默认 `--dev`）：只换训练种子 / 只换切分种子各 5 次，冠军频次、冻结预算下 Hájek 与 DR 差值范围、Qini 均值与标准差、Top-B% 人群重合度 | `robustness.json`、`seed_summary.csv`、`robustness_seeds.png` |
+| `08_robustness.py` | 稳定性附录（默认 `--dev`）：只换训练种子 / 只换切分种子各 5 次，冠军频次、冻结预算下 Hájek 与 DR 差值范围、Qini 均值与标准差、Top-B% 人群重合度；同一轮内固定 X / T / DR-Learner 与轮次冠军分别对 Response 的对照 | `robustness.json`、`seed_summary.csv`、`robustness_seeds.png` |
+| `09_policy_gap.py` | 只读分析：把同人数策略的 DR 差拆成“B 新增用户的增益”减“B 放弃用户的增益”，与 `dr_pair` 和 `policy_value.csv` 对账；换入 / 换出区间用重算切点的配对 Bootstrap | `analysis/<analysis_id>/policy_gap.csv`、`switch_groups.csv`、图 |
+| `10_monetary_budget.py` | 只读分析：同一资金上限下 r、τ̂、r/c、V·τ̂/c 四种规则 × 四种成本场景 × 四档预算；共用逐用户整数成本、并列哈希与补齐逻辑；参考对照在 `configs/monetary_analysis.yaml` 预先写定，批次级 Bootstrap 每轮重算资金上限与选择边界 | `analysis/<analysis_id>/monetary_*.csv`、`cost_diagnostics.csv`、`value_sensitivity.csv`、图 |
 
 ## 关键工程设计与方法取舍
 
@@ -94,6 +96,7 @@ bash scripts/run_all.sh --full
 - **Pacing 与压力测试**：在线配速的目标曲线取参考日的历史花费占比而非流量占比；对照基准是“事后离线可行解”而非理论最优。另做 12 个场景 × 30 次的压力矩阵（流量 ±、质量峰值移动、成本突增、预测噪声、空时段、并列、无正收益），所有轮次硬预算不破。流量 / 质量 / 成本构造全部在 `config.yaml` 中声明，是方法层面的仿真。
 - **数据来源与缓存**：首次读取原始文件时计算 SHA256 并与配置核对；Parquet 缓存旁写来源清单（原始文件哈希、预处理版本、列顺序与类型、缓存自身哈希），清单缺失或来源变化时停止复用并重建。
 - **实验规划**：样本量从业务最低值得上线的提升（`ab.min_worthwhile_rel`，需业务方确认）倒推，基准率取 Policy Valid；无降方差 / 保守 / 验证集估计三种方差情景；天数向上取整；预定 O'Brien-Fleming 中期分析并放大最大样本量；灰度比例、组内触达比例与全局留出分开记录。离线点估计只作敏感性场景。
+- **归档与分析身份**：`parent_run_id` 沿用冻结策略编号；新增分析的 `analysis_id` 由父运行、决策哈希、独立配置、分析代码与输入文件共同决定，写入 `analysis/<analysis_id>/`，同一编号内容不同即报错。`scripts/archive_run.py` 重算全部产物哈希、核对冻结策略与报告图片后原子发布快照；提交的是 `snapshot.json`，文件副本只留本地。报告只读取归档步骤显式接受的分析。
 - **持续集成**：`.github/workflows/ci.yml` 在 PR 上安装环境、跑单测、跑无原始数据的合成 smoke 全流程，并用 `scripts/check_artifacts.py` 核对 run_id 一致与合成数据标注。
 - **因果森林**：全量下按 (T, Y) 分层子抽样 100 万行（约 12% 的训练集）训练，并在 25 万 / 50 万行上计时给出缩放曲线；conversion 消融不训练因果森林（`modes.*.secondary_cf`）。
 - **多臂 LP 用 Hillstrom**（真实三臂数据），成本与毛利率为 `config.yaml` 中的显式假设。
@@ -121,6 +124,9 @@ pytest -v
 | `test_policy_ties.py`、`test_report_consistency.py` | 并列分摊与行序无关、Hillstrom 参照臂只看验证集；主预算 30%、扫描最佳 10%、主效果为负时报告仍以 30% 为主 |
 | `test_dr_policy.py` | 方案中的微型手算例；自比为 0、交换变号、全投 − 全不投 = AIPW；仅倾向正确 / 仅结果正确 / 两者正确时平均偏差≈0 且覆盖率达标，两者都错时显著有偏；非法输入与无观测支持时拒绝估计；加权 SMD 与一阶段 |
 | `test_optimality.py` | 两用户反例（阈值法选 A、替换后得 B、MILP = 0.039）；40 个随机小问题上 可行解 ≤ 枚举最优 ≤ 对偶上界；零预算、无正收益、同成本最优、极端成本比、跳过补齐与逐个判断一致、非法输入 |
+| `test_policy_gap.py` | 四组权重和为 1、换入 = 换出质量、与 `dr_pair` 对账、自比为零、交换变号、并列与换序、Bootstrap = 展开副本、缺少逐行预测时列清单并拒绝产出 |
+| `test_monetary_policy.py` | 分配器与逐个判断的参考实现一致、重抽样计数 = 连续副本、成本场景档位与总额相同、固定成本不改变排序、预算边界与非法输入、严格配置校验、反转 Test 标签后名单逐行不变 |
+| `test_archive_run.py` | 改一个字节或删图即失败且旧快照与指针不变、重复归档幂等、新内容得到新快照、分析父运行不符即拒绝 |
 | `test_data_provenance.py` | 缓存来源清单写入与复用；清单缺失、原始文件变化、预处理版本变化、缓存被改动时停止复用；原始文件哈希不符时拒绝 |
 | `test_budget_allocator.py` | LP 满足预算与单客约束且 ≥ 贪心、LP 严格优于贪心的反例、对偶与 LP 一致、只发正收益、IPW 策略价值无偏、加权前沿无偏、PAVA、样本量公式与 CUPED |
 | `test_pacing.py` | 对偶解预算贴合 < 0.1%（含大面积并列）、不劣于等成本排序、Pacing 预算硬约束永不突破、流量超预期时静态阈值提前耗尽而在线对偶 / PID 撑到晚高峰；零预算、空时段、低流量、成本突增、全部并列、无正收益、目标曲线全零时不超预算且无 NaN |

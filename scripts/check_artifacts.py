@@ -18,6 +18,30 @@ REQUIRED = ["splits.json", "rct_audit.json", "model_training.json", "frozen_poli
             "estimator_reconciliation.csv", "propensity_sensitivity.csv", "policy_value_bootstrap.csv", "pacing_trials.csv", "ab_sample_size.csv"]
 
 
+def expected_sections(art: Path, mode: str) -> list[str]:
+    """有对应产物就必须有对应章节，防止报告生成器静默丢掉附录或负结果。"""
+    need = [f"## {i}." for i in range(0, 10)] + ["## 参考资料"]
+    rb = ROOT / "artifacts" / "dev" / "robustness.json" if mode == "full" else art / "robustness.json"
+    if rb.exists():
+        need.append("## 附录 A.")
+    return need
+
+
+def check_analyses(art: Path, mode: str, fp: dict, text: str) -> list[str]:
+    """被接受的新增分析：父运行、决策哈希、模式与产物哈希一致，且编号写进了报告。"""
+    from scripts.archive_run import ArchiveError, analysis_files
+    acc = art / "analysis" / "accepted.json"
+    errs = []
+    for name, a in (load_json(acc) if acc.exists() else {}).items():
+        try:
+            analysis_files(ROOT, mode, a["analysis_id"])
+        except ArchiveError as exc:
+            errs.append(f"分析 {name}：{exc}")
+        if a["analysis_id"] not in text:
+            errs.append(f"报告没有引用已接受的分析 {name}（{a['analysis_id']}）")
+    return errs
+
+
 def check(mode: str) -> list[str]:
     art = ROOT / "artifacts" / ("." if mode == "full" else mode)
     errs = [f"缺少 {f}" for f in REQUIRED if not (art / f).exists()]
@@ -36,7 +60,11 @@ def check(mode: str) -> list[str]:
     preview = ROOT / "reports" / "causal_uplift_report.md" if mode == "full" else art / "report_preview.md"
     if not preview.exists():
         errs.append(f"缺少报告 {preview.name}")
-    elif any(v == "synthetic" for v in load_json(art / "ab_plan.json")["_meta"]["data_sources"].values()) and "合成数据" not in preview.read_text(encoding="utf-8")[:2000]:
+        return errs
+    text = preview.read_text(encoding="utf-8")
+    errs += [f"报告缺少章节 {h}" for h in expected_sections(art, mode) if h not in text]
+    errs += check_analyses(art, mode, fp, text)
+    if any(v == "synthetic" for v in load_json(art / "ab_plan.json")["_meta"]["data_sources"].values()) and "合成数据" not in preview.read_text(encoding="utf-8")[:2000]:
         errs.append("合成数据生成的报告预览没有在开头标注")
     return errs
 

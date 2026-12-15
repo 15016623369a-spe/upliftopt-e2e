@@ -10,20 +10,21 @@
     "code_sha256": "42127803cc65609e0595b2ff30f9914769912dfdc05613bf767358ff0961003a"
   },
   "git": {
-    "commit": "281b97082da45c8944191b74d6aecfdcc256af29",
+    "commit": "7acdda058236c943162e4e3ad588c1491d89c68e",
     "dirty": true
   },
   "source": {
-    "source_sha256": "ef4d77315f3d1bc63d8ca1156c063cbbadb45df0ee540e422ace725049e3bcdb",
-    "n_source_files": 51,
+    "source_sha256": "9aab3a600c168e667b72cb698e4bfb2b06f6a19855cef0c023011c102740900b",
+    "n_source_files": 57,
     "uncommitted": {
-      ".gitignore": "6e5b9ea3631042b9e46bbfca463c1d5d13251742332af75bbd63612bb20401d0",
-      "artifacts/archive/full/LATEST_baseline.json": "11cea42beb1b95ce9a02372e4f2a376ad3195d5dbc5a3760c7e59bb1bffc3a56",
-      "artifacts/archive/full/full-5e11790b41b1/515d83256c9dc8e7/snapshot.json": "1bb04f8f162b328184980e7f17739be38ee912c299ca26b94a47021dbfe9fed6",
-      "artifacts/dev/report_preview.md": "bb9e93336167ab19c54535613a734073bf7b2fc03703a334cb27f81edcb6816c",
-      "scripts/archive_run.py": "5c3d751ddd428b29382b4be9d4702ae632973d9c5cf4f5cafd9fe4411b91033a",
-      "scripts/build_report.py": "dfa8536cb6bf61d39fa40282f0d9f85c30cad24da9fe112242b2ef0f2ef34d84",
-      "scripts/write_manifest.py": "e61a14b9240849d19f5fad15f17f8cfb8db07baca356d717cb464840160fa7fa"
+      ".gitignore": "a35b60895ef7cee0c2fe49b3c676affc026459402e6d9c23c69e8fde70550653",
+      "README.md": "1f551f60b9cf1a45dc28dd78610bfc6154939686dc9b4059e45db8a57fa066f7",
+      "artifacts/dev/report_preview.md": "487c1a80a046b997d00823e96b9889affb7c12b52be6aedaf827ab43d7f941bc",
+      "reports/causal_uplift_report.md": "9fd13c8899eb7d68d7fc0facf4b411f2222e2b4627090ffd49077985a5f14dee",
+      "scripts/archive_run.py": "08372210a525d7f8eb21f2e8268a2ba596eb4b16fa9e8d2788f6414d02775396",
+      "scripts/build_report.py": "0c47a465ec1f01e243338648c986ae58dfd001b2117e377be2fbf869a21d3cfd",
+      "scripts/check_artifacts.py": "174e9c1346abe266d3e9a516e06c56082f13f444531bc547260d9a167daa699e",
+      "tests/test_report_consistency.py": "6e6e72b1861745770e32bb929e2cfffeea00b0ed7f7691f234db12943bbb246c"
     }
   },
   "environment": {
@@ -32,7 +33,7 @@
     "cpu_count": 10,
     "python": "3.12.16",
     "memory_total_gb": 17.179869184,
-    "memory_available_gb": 5.903581184,
+    "memory_available_gb": 2.657861632,
     "packages": {
       "numpy": "2.3.5",
       "pandas": "3.1.2",
@@ -181,24 +182,28 @@
       "bytes": 2483
     },
     "report_preview.md": {
-      "sha256": "bb9e93336167ab19c54535613a734073bf7b2fc03703a334cb27f81edcb6816c",
-      "bytes": 60404
+      "sha256": "487c1a80a046b997d00823e96b9889affb7c12b52be6aedaf827ab43d7f941bc",
+      "bytes": 65013
     },
     "robustness.json": {
-      "sha256": "2d6c1605edf2afd56bb573360956a7ce2dda7c9e6117dbd22f0af3a22f7e39b5",
-      "bytes": 12477
+      "sha256": "3982bcea89b7daad8c2cd2ecb33e44bb9791543c227e9367c1ce25fc0bcea38f",
+      "bytes": 15514
     },
     "robustness_seeds.png": {
       "sha256": "6e8dd6a5b9220da92320bddad5ce2bc608b36cc5747a6ffeacc449304b851d54",
       "bytes": 71196
     },
     "run_meta.json": {
-      "sha256": "fab0ff605494ff4d8951365c65334ce0b479abc7b48167810f3c9b126b5aa42d",
-      "bytes": 2537
+      "sha256": "38c4bb14e12fb57675240071d1e4b97db06634e4e3501a6ecfc3ac676ceb6d43",
+      "bytes": 2536
+    },
+    "seed_model_comparison.csv": {
+      "sha256": "1ce781bb6a25b1da0c41ee4d8b85811b00c5450ee8910a2cd377b9b9bb029e4c",
+      "bytes": 5796
     },
     "seed_summary.csv": {
-      "sha256": "d9db757b7e1f014c09201c417db15f8fc7d650ae35e4117b52b8c26bdc255252",
-      "bytes": 3715
+      "sha256": "aa2482e326a2b51a87def2bf0f7709c1d5b0c612513ed5d29893751ddbf4e143",
+      "bytes": 3718
     },
     "segment_feature_heatmap.png": {
       "sha256": "72db0cd1072dcf4d6623177976c290a737cd7568dcd316f7390f8fcb0786c249",
