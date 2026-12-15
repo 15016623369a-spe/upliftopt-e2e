@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from src.policy.accepted import AcceptedError, citation_errors, current_identity, load_accepted  # noqa: E402
 from src.utils.config import SYNTHETIC_MARKER  # noqa: E402
 from src.utils.reproducibility import load_json  # noqa: E402
 
@@ -27,21 +28,15 @@ def expected_sections(art: Path, mode: str) -> list[str]:
     return need
 
 
-def check_analyses(art: Path, mode: str, fp: dict, text: str, cited: bool = True) -> list[str]:
-    """被接受的新增分析：父运行、决策哈希、模式与产物哈希一致，且编号写进了报告。
+def check_analyses(art: Path, mode: str, text: str, cited: bool = True) -> list[str]:
+    """当前父运行已接受的分析：身份与产物哈希一致，且报告的附录与登记一一对应。其他父运行的登记不参与。
 
     cited=False 只用于“接受分析”这一步：先接受、后重建报告，此时报告必然还没有引用新编号。"""
-    from scripts.archive_run import ArchiveError, analysis_files
-    acc = art / "analysis" / "accepted.json"
-    errs = []
-    for name, a in (load_json(acc) if acc.exists() else {}).items():
-        try:
-            analysis_files(ROOT, mode, a["analysis_id"])
-        except ArchiveError as exc:
-            errs.append(f"分析 {name}：{exc}")
-        if cited and a["analysis_id"] not in text:
-            errs.append(f"报告没有引用已接受的分析 {name}（{a['analysis_id']}）")
-    return errs
+    try:
+        acc = load_accepted(art, current_identity(art, mode))
+    except AcceptedError as exc:
+        return [str(exc)]
+    return citation_errors(text, acc) if cited else []
 
 
 def check(mode: str, cited: bool = True) -> list[str]:
@@ -65,7 +60,7 @@ def check(mode: str, cited: bool = True) -> list[str]:
         return errs
     text = preview.read_text(encoding="utf-8")
     errs += [f"报告缺少章节 {h}" for h in expected_sections(art, mode) if h not in text]
-    errs += check_analyses(art, mode, fp, text, cited)
+    errs += check_analyses(art, mode, text, cited)
     if any(v == "synthetic" for v in load_json(art / "ab_plan.json")["_meta"]["data_sources"].values()) and "合成数据" not in preview.read_text(encoding="utf-8")[:2000]:
         errs.append("合成数据生成的报告预览没有在开头标注")
     return errs

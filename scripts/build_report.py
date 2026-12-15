@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from src.policy.accepted import current_identity, load_accepted  # noqa: E402
 from src.utils.config import SYNTHETIC_MARKER, load_config  # noqa: E402
 from src.utils.reproducibility import load_json  # noqa: E402
 
@@ -118,9 +119,9 @@ def bench_text(path: Path) -> str:
 
 
 def accepted_analyses(art: Path) -> dict[str, Path]:
-    """只读取归档步骤显式接受的分析（analysis/accepted.json），不按修改时间挑选。"""
-    p = art / "analysis" / "accepted.json"
-    return {k: art / "analysis" / v["analysis_id"] for k, v in load_json(p).items()} if p.exists() else {}
+    """当前父运行已接受的分析 → 目录。登记按父运行隔离并逐项重新校验；没有登记时为空，只生成基础报告。"""
+    ident = current_identity(art)
+    return {name: art / "analysis" / aid for name, aid in load_accepted(art, ident).items()}
 
 
 def cover_txt(lo: float, hi: float) -> str:

@@ -214,12 +214,26 @@ def allocate_reference(scores, cost_units, tie_keys, budget_units_: int) -> tupl
     return selected, int(budget_units_) - left
 
 
+def check_row_ids(row_id: np.ndarray, n: int) -> np.ndarray:
+    """行标识必须是长度为 n 的一维整数、非空且唯一：成本按行标识分发，标识不合法就无法保证“同一用户同一成本”。"""
+    ids = np.asarray(row_id)
+    if ids.ndim != 1 or len(ids) != n:
+        raise ValueError(f"row_id 的形状 {ids.shape} 与 {n} 个分数不符")
+    if not np.issubdtype(ids.dtype, np.integer):
+        raise ValueError(f"row_id 必须是不含空值的整数，实际类型 {ids.dtype}")
+    if len(np.unique(ids)) != n:
+        raise ValueError("row_id 存在重复")
+    return ids
+
+
 def cost_scenarios(response_score: np.ndarray, tier_cuts: list[float], tier_units: list[int], fixed_units: int,
                    row_id: np.ndarray, scenarios: list[str], random_seeds: list[int], tie_seed: int) -> dict[str, np.ndarray]:
     """逐用户整数成本向量。positive：冻结的响应得分切点分档（低 / 中 / 高响应 → 低 / 中 / 高成本，复现 V2 假设）；
-    independent_<seed>：把 positive 向量按行标识与种子的稳定哈希置换（档位人数与总成本不变）；
+    independent_<seed>：按行标识排序确定接收位置、按行标识与种子的稳定哈希确定成本来源，把 positive 向量置换一次
+    （档位人数与总成本不变；同一用户的成本与输入行序无关）；
     negative：保持三档人数，按响应得分从高到低分配从低到高的成本（同分用稳定哈希打散）；fixed：每人相同成本。"""
     r = np.asarray(response_score, dtype=np.float64)
+    row_id = check_row_ids(row_id, len(r))
     tiers = np.asarray(tier_units, dtype=np.int64)
     pos = tiers[np.searchsorted(np.asarray(tier_cuts, dtype=np.float64), r, side="right")]
     out: dict[str, np.ndarray] = {}
@@ -238,7 +252,10 @@ def cost_scenarios(response_score: np.ndarray, tier_cuts: list[float], tier_unit
             neg[order] = np.sort(pos)                                  # 最高响应拿最低成本，档位人数不变
             out["negative"] = neg
         else:
+            dst = np.argsort(row_id, kind="stable")                             # 接收位置：第 k 小的行标识
             for s in random_seeds:
-                perm = np.argsort(stable_keys(row_id, int(s)), kind="stable")   # 只由行标识与种子决定的置换
-                out[f"independent_{s}"] = pos[perm]                              # 档位人数与总成本不变
+                src = np.argsort(stable_keys(row_id, int(s)), kind="stable")     # 成本来源：第 k 小的稳定哈希
+                cost = np.empty_like(pos)
+                cost[dst] = pos[src]                                             # 两端都由行标识决定，与输入行序无关
+                out[f"independent_{s}"] = cost
     return out
