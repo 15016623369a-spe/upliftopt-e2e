@@ -64,7 +64,7 @@ def plot_contrib(tab: pd.DataFrame, path: Path) -> None:
     ax.set_xticks(x, [f"{b:.0%}" for b in tab["budget_frac"]])
     ax.set(title="Where the paired DR difference comes from (incremental visits, × N)", xlabel="Budget",
            ylabel="Estimated incremental visits")
-    ax.legend(loc="upper left", fontsize=8)
+    ax.legend(loc="upper right", fontsize=8)          # 预算越深贡献越小，右上角不压误差线
     ax.grid(axis="x", visible=False)
     save(fig, path)
 

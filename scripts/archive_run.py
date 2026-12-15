@@ -216,7 +216,7 @@ def main() -> None:
     else:
         errs = verify(ROOT, mode)
         from scripts.check_artifacts import check
-        errs += check(mode)
+        errs += check(mode, cited=a.analysis is None)       # 接受分析在重建报告之前
     for e in errs:
         print("FAIL:", e)
     if errs:

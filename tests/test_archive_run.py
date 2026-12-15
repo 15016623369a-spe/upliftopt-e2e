@@ -96,3 +96,20 @@ def test_analysis_must_match_parent_and_outputs(repo):
         analysis_files(repo, "full", "a1")
     with pytest.raises(ArchiveError):
         analysis_files(repo, "full", "does-not-exist")
+
+
+def test_accept_step_does_not_require_report_citation_but_release_does(repo, monkeypatch):
+    """先接受、后重建报告：接受时报告还没有引用新编号；发布与只校验时必须引用。"""
+    from scripts import check_artifacts
+    monkeypatch.setattr(check_artifacts, "ROOT", repo)
+    art = repo / "artifacts"
+    d = _write(art / "analysis" / "a1" / "out.csv", "x\n1\n").parent
+    _write(d / "analysis_manifest.json", json.dumps({
+        "analysis_id": "a1", "analysis": "policy_gap", "mode": "full", "parent_run_id": "full-abc", "decision_sha256": "d" * 64,
+        "outputs": {"out.csv": {"bytes": 4, "sha256": file_sha256(d / "out.csv")}}}))
+    _write(art / "analysis" / "accepted.json", json.dumps({"policy_gap": {"analysis_id": "a1", "parent_run_id": "full-abc"}}))
+    assert check_artifacts.check_analyses(art, "full", {}, "无引用", cited=False) == []
+    assert any("没有引用" in e for e in check_artifacts.check_analyses(art, "full", {}, "无引用"))
+    assert check_artifacts.check_analyses(art, "full", {}, "分析 `a1`") == []
+    (d / "out.csv").write_text("x\n2\n")                                       # 放宽引用不等于放宽产物哈希
+    assert any("已改变" in e for e in check_artifacts.check_analyses(art, "full", {}, "无引用", cited=False))

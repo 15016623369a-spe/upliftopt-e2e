@@ -1116,7 +1116,7 @@ def build(mode: str) -> str:
     if app:
         w(app)
     w("## 9. 复现与产物索引\n")
-    w("```bash\nconda env create -f environment.yml && conda activate uplift\npytest -v\nbash scripts/run_all.sh --full\npython experiments/08_robustness.py --dev   # 稳定性附录\npython experiments/09_policy_gap.py --full   # 附录 B，只读\npython experiments/10_monetary_budget.py --full --config configs/monetary_analysis.yaml   # 附录 C，只读\npython scripts/archive_run.py --full --verify-only\n```\n")
+    w("```bash\nconda env create -f environment.yml && conda activate uplift\npytest -v\nbash scripts/run_all.sh --full\npython experiments/08_robustness.py --dev   # 稳定性附录\npython experiments/09_policy_gap.py --full   # 附录 B，只读\npython experiments/10_monetary_budget.py --full --config configs/monetary_analysis.yaml   # 附录 C，只读\npython scripts/archive_run.py --full --analysis <analysis_id>   # 对上面两个编号各执行一次\npython scripts/build_report.py --full && python scripts/write_manifest.py --full\npython scripts/archive_run.py --full --verify-only\n```\n")
     w(table(["阶段", "耗时（秒）", "峰值内存（GB）"], [[k, f"{v['seconds']:.0f}", f"{v['peak_rss_gb']:.2f}"] for k, v in R["stages"].items()]))
     w("\n| 产物 | 内容 |\n|---|---|\n"
       "| `rct_audit.json` | SRM、SMD/KS、ITT、LATE、依从者分解、切分核查、Hillstrom 审计 |\n"
