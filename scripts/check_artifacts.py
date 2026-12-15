@@ -15,7 +15,7 @@ from src.utils.reproducibility import load_json  # noqa: E402
 
 STAGE_JSON = ["evaluation_summary.json", "segment_profile.json", "budget_optimization.json", "ab_plan.json", "policy_evaluation.json"]
 REQUIRED = ["splits.json", "rct_audit.json", "model_training.json", "frozen_policy.json", *STAGE_JSON, "policy_value.csv",
-            "estimator_reconciliation.csv", "propensity_sensitivity.csv", "pacing_trials.csv", "ab_sample_size.csv"]
+            "estimator_reconciliation.csv", "propensity_sensitivity.csv", "policy_value_bootstrap.csv", "pacing_trials.csv", "ab_sample_size.csv"]
 
 
 def check(mode: str) -> list[str]:

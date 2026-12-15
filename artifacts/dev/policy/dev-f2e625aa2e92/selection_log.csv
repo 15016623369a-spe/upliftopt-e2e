@@ -1,0 +1,35 @@
+stage,split,candidate,metric,value,selected,reason
+model,model_valid,s_learner,qini,0.08569512857514079,False,lower qini
+model,model_valid,t_learner,qini,0.0809982408736248,False,lower qini
+model,model_valid,x_learner,qini,0.08654834447811863,False,lower qini
+model,model_valid,dr_learner,qini,0.06893296514513819,False,lower qini
+model,model_valid,ipw_to,qini,0.05809485907436102,False,lower qini
+model,model_valid,causal_forest,qini,0.09898461855432927,True,max_model_valid_qini
+model,model_valid,dragonnet,qini,0.09560441411619362,False,lower qini
+model,model_valid,response,qini,0.08360982857188547,False,baseline
+model_secondary,model_valid,s_learner,qini,0.05930157589070389,False,
+model_secondary,model_valid,t_learner,qini,0.07411411187983634,False,
+model_secondary,model_valid,x_learner,qini,0.06801412997292643,False,
+model_secondary,model_valid,dr_learner,qini,0.0695881127071518,False,
+model_secondary,model_valid,ipw_to,qini,0.07440343399827197,False,
+model_secondary,model_valid,dragonnet,qini,0.10725319386002166,True,max_model_valid_qini
+model_secondary,model_valid,response,qini,0.10157842372015984,False,
+budget,policy_valid,0.1,diff_vs_baseline,0.0001470372857536109,False,ab.policy_budget_frac
+budget,policy_valid,0.2,diff_vs_baseline,3.814774850936786e-05,False,ab.policy_budget_frac
+budget,policy_valid,0.3,diff_vs_baseline,9.613912201217323e-05,True,ab.policy_budget_frac
+budget,policy_valid,0.5,diff_vs_baseline,0.00018992016731278483,False,ab.policy_budget_frac
+cupac,policy_valid,cupac_response_score,variance_reduction,0.33222461570196826,True,max variance reduction
+cupac,policy_valid,single_feature_f0,variance_reduction,0.01828153838365576,False,
+cupac,policy_valid,single_feature_f1,variance_reduction,0.015054210449521488,False,
+cupac,policy_valid,single_feature_f2,variance_reduction,0.000795092807372777,False,
+cupac,policy_valid,single_feature_f3,variance_reduction,0.046183489846824854,False,
+cupac,policy_valid,single_feature_f4,variance_reduction,0.07597810189396192,False,
+cupac,policy_valid,single_feature_f5,variance_reduction,0.02545560192456986,False,
+cupac,policy_valid,single_feature_f6,variance_reduction,0.020992194472911674,False,
+cupac,policy_valid,single_feature_f7,variance_reduction,0.011291067307661606,False,
+cupac,policy_valid,single_feature_f8,variance_reduction,0.2095221002338422,False,
+cupac,policy_valid,single_feature_f9,variance_reduction,0.2426697515686289,False,
+cupac,policy_valid,single_feature_f10,variance_reduction,0.04975742764425817,False,
+cupac,policy_valid,single_feature_f11,variance_reduction,0.04734958517674659,False,
+hillstrom_reference_arm,policy_valid,Mens E-Mail,net_uplift_per_customer,0.11952847568753666,True,max observed net uplift
+hillstrom_reference_arm,policy_valid,Womens E-Mail,net_uplift_per_customer,-0.0923825272162817,False,

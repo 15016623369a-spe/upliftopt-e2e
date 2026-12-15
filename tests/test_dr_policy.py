@@ -110,3 +110,38 @@ def test_weighted_smd_and_first_stage():
     assert abs(w["first_stage"] - 0.04) < 0.003 and abs(w["late"] - 0.5) < 0.05
     w0 = wald_with_weights(y, np.zeros(n), t, e)
     assert w0["late"] is None
+
+
+def test_weighted_topk_matches_expanded_sample_and_unweighted():
+    from src.causal.policy_value import weighted_topk_policy
+    from src.experiment.ab_design import topk_policy
+    rng = np.random.default_rng(8)
+    s = np.round(rng.normal(size=400), 1)                    # 大量并列
+    for frac in (0.1, 0.3, 0.55):
+        assert np.allclose(weighted_topk_policy(s, np.ones(400), frac), topk_policy(s, frac))
+        w = rng.poisson(1.0, 400).astype(float)
+        pi_w = weighted_topk_policy(s, w, frac)
+        assert (w * pi_w).sum() == pytest.approx(frac * w.sum())
+        idx = np.repeat(np.arange(400), w.astype(int))       # 按计数复制每一行后直接取前 frac
+        pi_exp = topk_policy(s[idx], frac)
+        for i in np.flatnonzero(w > 0):
+            assert np.allclose(pi_exp[idx == i], pi_w[i])
+
+
+def test_policy_bootstrap_matches_point_estimates_and_linearized_se():
+    from src.causal.policy_value import bootstrap_policy_pair
+    from src.experiment.ab_design import topk_policy
+    rng = np.random.default_rng(4)
+    y, t, e, m0, m1, tau, _, _ = _dgp(20000, rng)
+    sa, sb = m0 + rng.normal(scale=0.1, size=len(y)), tau + rng.normal(scale=0.05, size=len(y))
+    r = bootstrap_policy_pair(y, t, e, m0, m1, sa, sb, [0.2, 0.5], n_boot=300, seed=1)
+    for b in (0.2, 0.5):
+        pa, pb = topk_policy(sa, b), topk_policy(sb, b)
+        h, d = hajek_pair(y, t, e, pa, pb), dr_pair(y, t, e, m0, m1, pa, pb)
+        rb = r["budgets"][b]
+        assert np.isclose(rb["hajek_recompute"]["observed"], h["delta"]) and np.isclose(rb["dr_fixed"]["observed"], d["delta"])
+        assert 0.7 < rb["dr_fixed"]["sd"] / d["se"] < 1.3                 # 固定策略时 Bootstrap SD ≈ 线性化 SE
+        assert rb["hajek_recompute"]["ci_low"] < rb["hajek_recompute"]["observed"] < rb["hajek_recompute"]["ci_high"]
+        assert abs(rb["share_fixed_b"]["p05"] - b) < 0.02 and rb["share_fixed_b"]["p95"] > rb["share_fixed_b"]["p05"]
+    same = bootstrap_policy_pair(y, t, e, m0, m1, sb, sb, [0.3], n_boot=50, seed=2)["budgets"][0.3]
+    assert same["dr_recompute"]["sd"] == 0 and same["hajek_fixed"]["ci_low"] == same["hajek_fixed"]["ci_high"] == 0

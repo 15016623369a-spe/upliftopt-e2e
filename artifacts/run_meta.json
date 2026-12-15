@@ -28,26 +28,26 @@
       }
     },
     "03_evaluation_and_bootstrap": {
-      "seconds": 1882.84,
-      "peak_rss_gb": 4.139,
+      "seconds": 8673.97,
+      "peak_rss_gb": 2.83,
       "champion": "x_learner",
-      "n_boot": 500,
-      "bootstrap_seconds": 865.3
+      "n_boot": 2000,
+      "bootstrap_seconds": 4787.2
     },
     "04_segment_profiling": {
-      "seconds": 11.33,
-      "peak_rss_gb": 2.276,
+      "seconds": 11.88,
+      "peak_rss_gb": 2.493,
       "champion": "x_learner",
       "surrogate_r2": 0.6519940212275646
     },
     "05_budget_optimization": {
-      "seconds": 49.22,
-      "peak_rss_gb": 1.495,
+      "seconds": 60.11,
+      "peak_rss_gb": 1.927,
       "champion": "x_learner"
     },
     "06_online_ab_plan": {
-      "seconds": 330.88,
-      "peak_rss_gb": 1.348,
+      "seconds": 277.72,
+      "peak_rss_gb": 2.098,
       "champion": "x_learner",
       "cuped_reduction": 0.33416299269426075
     },
@@ -60,16 +60,16 @@
       }
     },
     "02b_select_and_freeze": {
-      "seconds": 6.19,
-      "peak_rss_gb": 1.561,
-      "run_id": "full-f1e2e8948039",
+      "seconds": 9.03,
+      "peak_rss_gb": 1.164,
+      "run_id": "full-5e11790b41b1",
       "decision_sha256": "cd0a6ca631ae6adcaa74f647061bedf0ab785e78f3b6de8ca28c0ea5f730018c",
       "champion": "x_learner",
       "budget_fraction": 0.3
     },
     "07_policy_evaluation": {
-      "seconds": 43.94,
-      "peak_rss_gb": 3.041,
+      "seconds": 621.57,
+      "peak_rss_gb": 2.868,
       "budget_frac": 0.3,
       "dr_delta": 2.989299123736207e-05,
       "hajek_delta": 4.7160454545926156e-05
@@ -81,7 +81,7 @@
     "cpu_count": 10,
     "python": "3.12.16",
     "memory_total_gb": 17.179869184,
-    "memory_available_gb": 4.074274816,
+    "memory_available_gb": 4.21453824,
     "packages": {
       "numpy": "2.3.5",
       "pandas": "3.1.2",

@@ -24,7 +24,7 @@ from sklearn.preprocessing import StandardScaler
 
 from src.causal.diagnostics import (disagreement_summary, ess_by_policy, ipw_arm_weights, overlap_summary,
                                     wald_with_weights, weighted_smd)
-from src.causal.policy_value import aipw_ate, dm_pair, dr_pair, hajek_pair, safe_pair
+from src.causal.policy_value import aipw_ate, bootstrap_policy_pair, dm_pair, dr_pair, hajek_pair, safe_pair
 from src.data.loader import load_split
 from src.experiment.ab_design import policy_value_hajek, topk_policy
 from src.policy.evaluation import load_scored
@@ -138,6 +138,29 @@ def main() -> None:
         rec_tab.to_csv(ctx.artifacts / "estimator_reconciliation.csv", index=False)
         plot_estimators(pv_tab, B, ctx.artifacts / "policy_value_estimators.png")
 
+        # 重算切点的配对 Bootstrap：与线性化区间并列，只作敏感性检查，主结果的区间口径不变（02b 冻结）
+        BT = bootstrap_policy_pair(y, t, e, m0, m1, s_a, s_b, budgets, int(ctx.mcfg["n_boot"]), ctx.seed, alpha)
+        brows, agree = [], {}
+        for b in budgets:
+            lin = {r["estimator"]: r for r in rows if r["budget_frac"] == b}
+            role = "primary" if abs(b - B) < 1e-12 else "exploratory"
+            for est in ("hajek", "dr"):
+                L_ = lin[est]
+                cover = {"linearized": L_["ci_low"] <= 0 <= L_["ci_high"]}
+                brows.append({"budget_frac": b, "role": role, "estimator": est, "method": "linearized", "delta": L_["delta"],
+                              "ci_low": L_["ci_low"], "ci_high": L_["ci_high"], "sd": L_["se"],
+                              "p_value": float(2 * norm.sf(abs(L_["delta"] / L_["se"]))) if L_["se"] > 0 else None})
+                for mode in ("recompute", "fixed"):
+                    q = BT["budgets"][b][f"{est}_{mode}"]
+                    cover[mode] = q["ci_low"] <= 0 <= q["ci_high"]
+                    brows.append({"budget_frac": b, "role": role, "estimator": est, "method": f"bootstrap_{mode}", "delta": q["observed"],
+                                  "ci_low": q["ci_low"], "ci_high": q["ci_high"], "sd": q["sd"], "p_value": q["p_value"],
+                                  "p_mc_se": q["p_mc_se"], "ci_mc_halfwidth": q["ci_endpoint_mc_halfwidth"]})
+                agree[f"{b}:{est}"] = {"ci_covers_zero": cover, "same_conclusion": len(set(cover.values())) == 1,
+                                       "sd_ratio_recompute_vs_linearized": BT["budgets"][b][f"{est}_recompute"]["sd"] / L_["se"] if L_["se"] > 0 else None}
+        boot_tab = pd.DataFrame(brows)
+        boot_tab.to_csv(ctx.artifacts / "policy_value_bootstrap.csv", index=False)
+
         # 识别诊断
         pa, pb = topk_policy(s_a, B), topk_policy(s_b, B)
         test = load_split(ctx, "criteo", "test")
@@ -204,6 +227,13 @@ def main() -> None:
                                              "ate_range": {"hajek": [float(sens_tab["ate_hajek"].min()), float(sens_tab["ate_hajek"].max())],
                                                            "aipw": [float(sens_tab["ate_aipw"].min()), float(sens_tab["ate_aipw"].max())]}},
                   "late_check": late, "z": z,
+                  "bootstrap": {"n_boot": BT["n_boot"], "seconds": BT["seconds"], "seconds_per_rep": BT["seconds_per_rep"],
+                                "methods": {"linearized": "影响函数线性化 SE，策略视为固定（主结果口径，02b 冻结）",
+                                            "bootstrap_recompute": "每次重抽样后两个模型分别重算 Top-B% 切点与并列份额（每批用户内选前 B%）",
+                                            "bootstrap_fixed": "选中概率固定为全样本结果（按固定分数阈值投放），记录触达率漂移"},
+                                "budgets": BT["budgets"], "agreement": agree,
+                                "all_same_conclusion": all(v["same_conclusion"] for v in agree.values()),
+                                "max_ci_mc_halfwidth": float(boot_tab["ci_mc_halfwidth"].max())},
                   "notes": ["SE 为独立行近似，未计入 nuisance 估计误差与策略选择的不确定性",
                             "主估计器在 02b 冻结为 Hájek；DR / DM 只作并行评估，不因 Test 上更显著而改为主口径"]}
         ctx.save(result, "policy_evaluation.json")

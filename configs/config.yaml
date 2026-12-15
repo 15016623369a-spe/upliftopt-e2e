@@ -42,10 +42,10 @@ policy:                                     # 策略冻结：所有决策只用�
   primary_estimator: hajek                  # PR 1 冻结 Hájek；DR 只作并行评估，不得在看过 Test 后改为主估计器
   exploratory_scan: true
 
-modes:
+modes:                                      # n_boot：03 的配对 Bootstrap 与 07 的策略价值 Bootstrap 共用；全量下 03 约 1.7 秒 / 次（500 次实测 865 秒）
   smoke: {n_rows: 50000,   n_boot: 100, tune_rows: 30000,   cf_max_train: 20000,   cf_scaling: [5000, 10000],     secondary_cf: false, dl_max_epochs: 3,  dl_batch: 1024}
-  dev:   {n_rows: 1000000, n_boot: 500, tune_rows: 600000,  cf_max_train: 200000,  cf_scaling: [50000, 100000],   secondary_cf: false, dl_max_epochs: 20, dl_batch: 8192}
-  full:  {n_rows: null,    n_boot: 500, tune_rows: 1000000, cf_max_train: 1000000, cf_scaling: [250000, 500000], secondary_cf: false, dl_max_epochs: 20, dl_batch: 8192}
+  dev:   {n_rows: 1000000, n_boot: 2000, tune_rows: 600000,  cf_max_train: 200000,  cf_scaling: [50000, 100000],   secondary_cf: false, dl_max_epochs: 20, dl_batch: 8192}
+  full:  {n_rows: null,    n_boot: 2000, tune_rows: 1000000, cf_max_train: 1000000, cf_scaling: [250000, 500000], secondary_cf: false, dl_max_epochs: 20, dl_batch: 8192}
 
 runtime:
   n_jobs: 8

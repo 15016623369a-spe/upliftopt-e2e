@@ -21,7 +21,8 @@ import pandas as pd
 
 from src.metrics.uplift_metrics import (QINI, bootstrap_samples, compute_auuc, compute_decile_table,
                                         compute_qini_coefficient, compute_qini_curve, compute_uplift_at_k,
-                                        holm_adjust, paired_summary, percentile_ci, spearman_corr, uplift_at)
+                                        holm_adjust, holm_multipliers, mc_error, paired_summary, percentile_ci,
+                                        spearman_corr, uplift_at)
 from src.policy.evaluation import load_scored
 from src.policy.registry import require_frozen
 from src.utils.config import context_from_cli
@@ -61,23 +62,36 @@ def bootstrap_block(y, t, scores: dict, champion: str, n_boot: int, seed: int, a
     obs = {m: {"qini": QINI(y, t, s), "uplift@20": metrics["uplift@20"](y, t, s)} for m, s in scores.items()}
     ci = {m: {k: {"observed": obs[m][k], "ci_low": percentile_ci(smp[m][k], alpha)[0],
                   "ci_high": percentile_ci(smp[m][k], alpha)[1], "boot_mean": float(np.nanmean(smp[m][k])),
-                  "boot_std": float(np.nanstd(smp[m][k]))} for k in metrics} for m in scores}
+                  "boot_std": float(np.nanstd(smp[m][k])),
+                  "ci_mc_halfwidth": mc_error(smp[m][k], None, alpha)["ci_endpoint_mc_halfwidth"]} for k in metrics} for m in scores}
     vs_champion = {k: {} for k in metrics}
     for k in metrics:
         for m in scores:
             if m != champion:
                 vs_champion[k][m] = paired_summary(smp[champion][k], smp[m][k], obs[champion][k], obs[m][k], alpha)
-        holm = holm_adjust({m: v["p_value"] for m, v in vs_champion[k].items()})
+        pv = {m: v["p_value"] for m, v in vs_champion[k].items()}
+        holm, mult = holm_adjust(pv), holm_multipliers(pv)
         for m in vs_champion[k]:
-            vs_champion[k][m]["p_holm"] = holm[m]
-            vs_champion[k][m]["significant_holm"] = holm[m] < alpha
+            v = vs_champion[k][m]
+            v["p_holm"] = holm[m]
+            v["significant_holm"] = holm[m] < alpha
+            # 蒙特卡洛稳定性：校正后 p 值离 α 的距离是否超过其蒙特卡洛标准误的 2 倍（p_holm = 1 视为稳定）
+            v["p_holm_mc_se"] = min(1.0, mult[m] * v["p_mc_se"])
+            v["decision_mc_stable"] = bool(holm[m] >= 1.0 or abs(holm[m] - alpha) > 2 * v["p_holm_mc_se"])
     planned_out = {}
     for a, b in planned:
         if a in scores and b in scores and a != b:
             planned_out[f"{a}_vs_{b}"] = {k: paired_summary(smp[a][k], smp[b][k], obs[a][k], obs[b][k], alpha)
                                           for k in metrics}
+    flat = [v for k in vs_champion for v in vs_champion[k].values()]
+    mc = {"n_boot": n_boot, "seconds_per_rep": round(tm.seconds / max(n_boot, 1), 3),
+          "max_p_mc_se": max(v["p_mc_se"] for v in flat) if flat else None,
+          "unstable_holm_decisions": [f"{k}:{m}" for k in vs_champion for m, v in vs_champion[k].items() if not v["decision_mc_stable"]],
+          "max_ci_mc_halfwidth_over_ci_width": max(v["ci_mc_halfwidth"] / (v["ci_high"] - v["ci_low"]) for v in flat
+                                                  if v["ci_high"] > v["ci_low"]) if flat else None,
+          "rule": "p_holm 与 α 的距离 > 2 × 蒙特卡洛标准误（乘以 Holm 乘数）视为结论不受重抽样次数影响"}
     return {"n_boot": n_boot, "seconds": round(tm.seconds, 1), "ci": ci, "champion_vs_others": vs_champion,
-            "planned_comparisons": planned_out, "_samples": smp}
+            "planned_comparisons": planned_out, "monte_carlo": mc, "_samples": smp}
 
 
 def ipw_weights(t: np.ndarray, e: np.ndarray) -> np.ndarray:

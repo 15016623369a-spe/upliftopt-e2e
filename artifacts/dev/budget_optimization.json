@@ -7,7 +7,7 @@
     },
     "seed": 42,
     "target": "visit",
-    "run_id": "dev-5289ba59406d",
+    "run_id": "dev-f2e625aa2e92",
     "decision_sha256": "a27aca2318ab28e2b2fc3fe4f629d8373cde44e3003c32c8c3ddb42e8bd662d7"
   },
   "champion": "causal_forest",
@@ -922,7 +922,7 @@
         "emailed_share": 0.1,
         "share_Mens E-Mail": 0.0,
         "share_Womens E-Mail": 0.1,
-        "lp_seconds": 0.15712504100156366,
+        "lp_seconds": 0.14067983299901243,
         "n_fractional": 0.0
       },
       {
@@ -997,7 +997,7 @@
         "emailed_share": 0.2,
         "share_Mens E-Mail": 0.0,
         "share_Womens E-Mail": 0.2,
-        "lp_seconds": 0.15796208300162107,
+        "lp_seconds": 0.14472358300190535,
         "n_fractional": 0.0
       },
       {
@@ -1072,7 +1072,7 @@
         "emailed_share": 0.373203125,
         "share_Mens E-Mail": 0.026796875,
         "share_Womens E-Mail": 0.34640625,
-        "lp_seconds": 0.18497262499658973,
+        "lp_seconds": 0.14231479199952446,
         "n_fractional": 0.0
       },
       {
@@ -1147,7 +1147,7 @@
         "emailed_share": 0.5050781249999899,
         "share_Mens E-Mail": 0.09492187499999,
         "share_Womens E-Mail": 0.41015625,
-        "lp_seconds": 0.19105408399991575,
+        "lp_seconds": 0.15793349999876227,
         "n_fractional": 0.0
       },
       {
@@ -1222,7 +1222,7 @@
         "emailed_share": 0.7251171875000508,
         "share_Mens E-Mail": 0.27488281250005087,
         "share_Womens E-Mail": 0.450234375,
-        "lp_seconds": 0.22214266599985422,
+        "lp_seconds": 0.19698841699937475,
         "n_fractional": 1.0
       },
       {
@@ -1297,7 +1297,7 @@
         "emailed_share": 0.9611328125001168,
         "share_Mens E-Mail": 0.5388671875001169,
         "share_Womens E-Mail": 0.422265625,
-        "lp_seconds": 0.39233658400189597,
+        "lp_seconds": 0.31591637499877834,
         "n_fractional": 1.0
       },
       {
@@ -1372,7 +1372,7 @@
         "emailed_share": 1.0,
         "share_Mens E-Mail": 0.680234375,
         "share_Womens E-Mail": 0.319765625,
-        "lp_seconds": 0.27251233300194144,
+        "lp_seconds": 0.22169033300087904,
         "n_fractional": 0.0
       },
       {
@@ -1805,7 +1805,7 @@
       "lambda": 0.9915914723331014,
       "lambda_lo": 0.9915914721810863,
       "iterations": 35,
-      "seconds": 0.021,
+      "seconds": 0.0114,
       "spend": 649.9,
       "fit_error": 3.0773870522017167e-06,
       "fill_passes": 0,
@@ -1825,13 +1825,13 @@
         "abs_gap": 0.001983182945754379,
         "rel_gap": 1.0610629595436258e-06,
         "lambda_used": 0.9915914723331014,
-        "seconds": 0.0069,
+        "seconds": 0.0041,
         "remaining_budget": 0.002
       },
       "local_swap": {
         "rounds": 0,
         "gain_net": 0.0,
-        "seconds": 0.004,
+        "seconds": 0.003,
         "lower_net": 1869.05105265893,
         "rel_gap": 1.0610629595436258e-06
       },
@@ -1868,16 +1868,16 @@
       "lp_check": {
         "n_users": 50000,
         "lp_relaxation": 469.546187974657,
-        "lp_seconds": 0.671,
+        "lp_seconds": 0.456,
         "dual_objective": 469.54312356869247,
-        "dual_seconds": 0.0032,
+        "dual_seconds": 0.003,
         "note": "linprog 允许分数分配，只给出 LP 松弛上界"
       },
       "milp_check": {
         "n_users": 20000,
         "milp_objective": 190.87578124746577,
         "milp_status": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
-        "milp_seconds": 1.5,
+        "milp_seconds": 1.04,
         "dual_lower": 190.87578124746577,
         "dual_swap_lower": 190.87578124746577,
         "dual_upper": 190.87989291796362,
@@ -3133,6 +3133,6 @@
       "total_runs": 1440,
       "budget_violations": 0
     },
-    "seconds": 36.87
+    "seconds": 24.1
   }
 }

@@ -7,7 +7,7 @@
     },
     "seed": 42,
     "target": "visit",
-    "run_id": "full-f1e2e8948039",
+    "run_id": "full-5e11790b41b1",
     "decision_sha256": "cd0a6ca631ae6adcaa74f647061bedf0ab785e78f3b6de8ca28c0ea5f730018c"
   },
   "champion": "x_learner",
@@ -16,7 +16,7 @@
   "primary_estimator": "hajek",
   "primary": {
     "dm": {
-      "run_id": "full-f1e2e8948039",
+      "run_id": "full-5e11790b41b1",
       "decision_sha256": "cd0a6ca631ae6adcaa74f647061bedf0ab785e78f3b6de8ca28c0ea5f730018c",
       "target": "visit",
       "budget_frac": 0.3,
@@ -39,7 +39,7 @@
       "note": "SE 只含协变量抽样波动，不含结果模型误差"
     },
     "hajek": {
-      "run_id": "full-f1e2e8948039",
+      "run_id": "full-5e11790b41b1",
       "decision_sha256": "cd0a6ca631ae6adcaa74f647061bedf0ab785e78f3b6de8ca28c0ea5f730018c",
       "target": "visit",
       "budget_frac": 0.3,
@@ -61,7 +61,7 @@
       "status": "ok"
     },
     "dr": {
-      "run_id": "full-f1e2e8948039",
+      "run_id": "full-5e11790b41b1",
       "decision_sha256": "cd0a6ca631ae6adcaa74f647061bedf0ab785e78f3b6de8ca28c0ea5f730018c",
       "target": "visit",
       "budget_frac": 0.3,
@@ -324,7 +324,7 @@
     },
     "logistic_propensity": {
       "n_fit": 2000000,
-      "seconds": 0.47,
+      "seconds": 0.49,
       "train_mean": 0.8500001490267658
     }
   },
@@ -392,6 +392,270 @@
     "scope": "依从者效应只描述会被曝光的用户，且公开样本经过非均匀抽样，不能外推到全部用户或原始业务量级"
   },
   "z": 1.959963984540054,
+  "bootstrap": {
+    "n_boot": 2000,
+    "seconds": 571.6,
+    "seconds_per_rep": 0.286,
+    "methods": {
+      "linearized": "影响函数线性化 SE，策略视为固定（主结果口径，02b 冻结）",
+      "bootstrap_recompute": "每次重抽样后两个模型分别重算 Top-B% 切点与并列份额（每批用户内选前 B%）",
+      "bootstrap_fixed": "选中概率固定为全样本结果（按固定分数阈值投放），记录触达率漂移"
+    },
+    "budgets": {
+      "0.1": {
+        "hajek_recompute": {
+          "observed": 0.0009545937175677241,
+          "ci_low": 0.0006122838413588633,
+          "ci_high": 0.0013238623381265314,
+          "sd": 0.00018052215437320247,
+          "p_value": 0.0009995002498750624,
+          "ci_endpoint_mc_halfwidth": 2.203688270157461e-05,
+          "p_mc_se": 0.0007065766940416171
+        },
+        "dr_recompute": {
+          "observed": 0.000891855181298762,
+          "ci_low": 0.0005918632528677343,
+          "ci_high": 0.0011924958649026413,
+          "sd": 0.0001527428228642753,
+          "p_value": 0.0009995002498750624,
+          "ci_endpoint_mc_halfwidth": 2.2848469415793788e-05,
+          "p_mc_se": 0.0007065766940416171
+        },
+        "hajek_fixed": {
+          "observed": 0.0009545937175677241,
+          "ci_low": 0.0006107889281617382,
+          "ci_high": 0.001314718478495501,
+          "sd": 0.0001800352639467135,
+          "p_value": 0.0009995002498750624,
+          "ci_endpoint_mc_halfwidth": 2.2464368932582218e-05,
+          "p_mc_se": 0.0007065766940416171
+        },
+        "dr_fixed": {
+          "observed": 0.000891855181298762,
+          "ci_low": 0.0005886361405084594,
+          "ci_high": 0.001187243633469963,
+          "sd": 0.0001522472557985821,
+          "p_value": 0.0009995002498750624,
+          "ci_endpoint_mc_halfwidth": 1.9775676658066038e-05,
+          "p_mc_se": 0.0007065766940416171
+        },
+        "share_fixed_b": {
+          "target": 0.1,
+          "p05": 0.09970421174576231,
+          "p95": 0.1002997762095397,
+          "max_abs_drift": 0.0005579560781267257
+        }
+      },
+      "0.2": {
+        "hajek_recompute": {
+          "observed": 0.0002156102542521729,
+          "ci_low": -7.244218261540612e-05,
+          "ci_high": 0.0005167430034318406,
+          "sd": 0.0001486549068208922,
+          "p_value": 0.1409295352323838,
+          "ci_endpoint_mc_halfwidth": 2.272974383260226e-05,
+          "p_mc_se": 0.007780372784499728
+        },
+        "dr_recompute": {
+          "observed": 0.0001710697106616036,
+          "ci_low": -7.404448454942833e-05,
+          "ci_high": 0.00041537158427317096,
+          "sd": 0.00012273065932683256,
+          "p_value": 0.16391804097951024,
+          "ci_endpoint_mc_halfwidth": 1.388239321387227e-05,
+          "p_mc_se": 0.008277950133364836
+        },
+        "hajek_fixed": {
+          "observed": 0.0002156102542521729,
+          "ci_low": -7.23385594506529e-05,
+          "ci_high": 0.0005108278053750844,
+          "sd": 0.00014860243152849662,
+          "p_value": 0.14192903548225888,
+          "ci_endpoint_mc_halfwidth": 2.2263986178990697e-05,
+          "p_mc_se": 0.007803370565638113
+        },
+        "dr_fixed": {
+          "observed": 0.0001710697106616036,
+          "ci_low": -7.092638426340315e-05,
+          "ci_high": 0.0004155285502393892,
+          "sd": 0.0001227327066394866,
+          "p_value": 0.15792103948025987,
+          "ci_endpoint_mc_halfwidth": 1.4971968992799102e-05,
+          "p_mc_se": 0.00815420090412709
+        },
+        "share_fixed_b": {
+          "target": 0.2,
+          "p05": 0.1996108470953558,
+          "p95": 0.20039309078696488,
+          "max_abs_drift": 0.000873344327929404
+        }
+      },
+      "0.3": {
+        "hajek_recompute": {
+          "observed": 4.716045454588452e-05,
+          "ci_low": -0.00022070359512407314,
+          "ci_high": 0.00032350286345182266,
+          "sd": 0.00013915707521697736,
+          "p_value": 0.7416291854072964,
+          "ci_endpoint_mc_halfwidth": 1.9438158939504013e-05,
+          "p_mc_se": 0.009788139168386563
+        },
+        "dr_recompute": {
+          "observed": 2.9892991237488904e-05,
+          "ci_low": -0.00019383799244545647,
+          "ci_high": 0.000246813490796651,
+          "sd": 0.00011320274723880241,
+          "p_value": 0.8095952023988006,
+          "ci_endpoint_mc_halfwidth": 1.7538328480802123e-05,
+          "p_mc_se": 0.008779259953197812
+        },
+        "hajek_fixed": {
+          "observed": 4.716045454588452e-05,
+          "ci_low": -0.00021876302470503968,
+          "ci_high": 0.0003264832479278436,
+          "sd": 0.00013911631426231802,
+          "p_value": 0.7326336831584208,
+          "ci_endpoint_mc_halfwidth": 2.044736845592532e-05,
+          "p_mc_se": 0.00989650366190372
+        },
+        "dr_fixed": {
+          "observed": 2.9892991237488904e-05,
+          "ci_low": -0.00019121976731269557,
+          "ci_high": 0.0002464507804900241,
+          "sd": 0.00011302958541914974,
+          "p_value": 0.784607696151924,
+          "ci_endpoint_mc_halfwidth": 1.691717855012301e-05,
+          "p_mc_se": 0.00919234625357134
+        },
+        "share_fixed_b": {
+          "target": 0.3,
+          "p05": 0.29955577039248993,
+          "p95": 0.30043983928003637,
+          "max_abs_drift": 0.0011236734683658378
+        }
+      },
+      "0.5": {
+        "hajek_recompute": {
+          "observed": 0.0001366060915437492,
+          "ci_low": -0.00011104654859488208,
+          "ci_high": 0.0003979676033538282,
+          "sd": 0.0001300123777913961,
+          "p_value": 0.26486756621689156,
+          "ci_endpoint_mc_halfwidth": 1.6228759764699147e-05,
+          "p_mc_se": 0.009866933124918606
+        },
+        "dr_recompute": {
+          "observed": 9.642123952475785e-05,
+          "ci_low": -9.461646686063612e-05,
+          "ci_high": 0.0002957042358236121,
+          "sd": 9.966284303828607e-05,
+          "p_value": 0.3098450774612694,
+          "ci_endpoint_mc_halfwidth": 1.2771900292834603e-05,
+          "p_mc_se": 0.01034023949031862
+        },
+        "hajek_fixed": {
+          "observed": 0.0001366060915437492,
+          "ci_low": -0.00011283538165276566,
+          "ci_high": 0.00039564096179124533,
+          "sd": 0.00013000523995798682,
+          "p_value": 0.26786606696651677,
+          "ci_endpoint_mc_halfwidth": 1.6345371457147234e-05,
+          "p_mc_se": 0.00990236934108212
+        },
+        "dr_fixed": {
+          "observed": 9.642123952475785e-05,
+          "ci_low": -9.494380015006098e-05,
+          "ci_high": 0.0002940256205920243,
+          "sd": 9.962515602842565e-05,
+          "p_value": 0.31284357821089454,
+          "ci_endpoint_mc_halfwidth": 1.369894496585115e-05,
+          "p_mc_se": 0.010367556939392676
+        },
+        "share_fixed_b": {
+          "target": 0.5,
+          "p05": 0.49951319669525057,
+          "p95": 0.5004720391637651,
+          "max_abs_drift": 0.0009776487082913121
+        }
+      }
+    },
+    "agreement": {
+      "0.1:hajek": {
+        "ci_covers_zero": {
+          "linearized": false,
+          "recompute": false,
+          "fixed": false
+        },
+        "same_conclusion": true,
+        "sd_ratio_recompute_vs_linearized": 0.9590433652801703
+      },
+      "0.1:dr": {
+        "ci_covers_zero": {
+          "linearized": false,
+          "recompute": false,
+          "fixed": false
+        },
+        "same_conclusion": true,
+        "sd_ratio_recompute_vs_linearized": 0.9997229169965516
+      },
+      "0.2:hajek": {
+        "ci_covers_zero": {
+          "linearized": true,
+          "recompute": true,
+          "fixed": true
+        },
+        "same_conclusion": true,
+        "sd_ratio_recompute_vs_linearized": 0.9773177974001165
+      },
+      "0.2:dr": {
+        "ci_covers_zero": {
+          "linearized": true,
+          "recompute": true,
+          "fixed": true
+        },
+        "same_conclusion": true,
+        "sd_ratio_recompute_vs_linearized": 1.0042796382429762
+      },
+      "0.3:hajek": {
+        "ci_covers_zero": {
+          "linearized": true,
+          "recompute": true,
+          "fixed": true
+        },
+        "same_conclusion": true,
+        "sd_ratio_recompute_vs_linearized": 0.9919706108730377
+      },
+      "0.3:dr": {
+        "ci_covers_zero": {
+          "linearized": true,
+          "recompute": true,
+          "fixed": true
+        },
+        "same_conclusion": true,
+        "sd_ratio_recompute_vs_linearized": 1.0234108661952164
+      },
+      "0.5:hajek": {
+        "ci_covers_zero": {
+          "linearized": true,
+          "recompute": true,
+          "fixed": true
+        },
+        "same_conclusion": true,
+        "sd_ratio_recompute_vs_linearized": 1.0106370749232643
+      },
+      "0.5:dr": {
+        "ci_covers_zero": {
+          "linearized": true,
+          "recompute": true,
+          "fixed": true
+        },
+        "same_conclusion": true,
+        "sd_ratio_recompute_vs_linearized": 1.015497991331424
+      }
+    },
+    "all_same_conclusion": true,
+    "max_ci_mc_halfwidth": 2.2848469415793788e-05
+  },
   "notes": [
     "SE 为独立行近似，未计入 nuisance 估计误差与策略选择的不确定性",
     "主估计器在 02b 冻结为 Hájek；DR / DM 只作并行评估，不因 Test 上更显著而改为主口径"

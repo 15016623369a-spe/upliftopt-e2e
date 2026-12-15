@@ -10,7 +10,7 @@ flowchart LR
     A["RCT 审计<br/>SRM · SMD/KS<br/>ITT vs IV-LATE<br/>e(X) 加权校正"] --> B["causal_guard<br/>拦截 exposure / 结果列 / ID<br/>联合分层切分"]
     B --> C["建模<br/>Response 基线 · S/T/X/DR/IPW-TO<br/>Causal Forest · DragonNet"]
     C --> Z["验证集决策并冻结<br/>模型 · 预算 · 基线 · 协变量<br/>决策哈希 + 输入指纹"]
-    Z --> D["评估<br/>手写 Qini / AUUC / Uplift@K<br/>500 次配对 Bootstrap + Holm<br/>e(X) 加权效应量"]
+    Z --> D["评估<br/>手写 Qini / AUUC / Uplift@K<br/>2,000 次配对 Bootstrap + Holm<br/>e(X) 加权效应量"]
     D --> E["人群画像<br/>高/中/低/负增益<br/>代理决策树"]
     D --> F["预算决策<br/>效率前沿 · Hillstrom 多臂 LP<br/>百万级对偶 · 24h 在线 Pacing"]
     F --> G["上线验证<br/>e(X) 加权策略价值<br/>CUPAC 样本量 · 灰度门禁"]
@@ -20,10 +20,10 @@ flowchart LR
 ## 核心结论（自动生成自 `artifacts/*.json`）
 
 - **效应量对调整方法敏感**：公开样本上 visit 的朴素组间差为 1.034 pp，用交叉拟合 e(X) 加权后为 0.749 pp（由朴素改为加权下降 27.6%；反过来朴素值比加权值高 38.0%），LATE 分别为 28.70 pp 与 21.24 pp。结论对协变量调整敏感，偏差来源与原始业务效果仍不确定：Criteo 说明公开数据经过非均匀子抽样，原始增量水平无法从中推出（[数据卡](https://huggingface.co/datasets/criteo/criteo-uplift)）。
-- **模型**：Model Valid 上冻结的冠军 **X-Learner** 的 Test Qini = 0.0965（未加权口径），500 次配对 Bootstrap + Holm 校正下显著优于 6 / 7 个对照模型（含 Response 基线，ΔQini = +0.0112）。
-- **深度因果网络**：PyTorch DragonNet 与 X-Learner 的 ΔQini = -0.0008（p = 0.715）——没有显著差异；在 12 维稠密表格上，深度表征没有带来显著收益。
+- **模型**：Model Valid 上冻结的冠军 **X-Learner** 的 Test Qini = 0.0965（未加权口径），2000 次配对 Bootstrap + Holm 校正下显著优于 6 / 7 个对照模型（含 Response 基线，ΔQini = +0.0112）。
+- **深度因果网络**：PyTorch DragonNet 与 X-Learner 的 ΔQini = -0.0008（p = 0.724）——没有显著差异；在 12 维稠密表格上，深度表征没有带来显著收益。
 - **预算**：在冻结的 30% 触达预算下，冠军带来 20,973 次增量访问，Response 基线 20,892 次（e(X) 加权，相对不投放的增量；与下一条的全体访问率差是两种自归一化估计，有限样本中不严格相等）。
-- **百万级离散分配**：2,795,919 用户的对偶阈值分配函数耗时 208.9 ms（不含训练与预测），可行解与对偶上界的相对差距 1.2e-05%；24 时段仿真中在线对偶梯度的预测价值为事后离线基准的 98.7%（静态 88.0%），这是特定仿真场景下的相对表现，理论最优性与真实投放收益需分别验证。
+- **百万级离散分配**：2,795,919 用户的对偶阈值分配函数耗时 248.5 ms（不含训练与预测），可行解与对偶上界的相对差距 1.2e-05%；24 时段仿真中在线对偶梯度的预测价值为事后离线基准的 98.7%（静态 88.0%），这是特定仿真场景下的相对表现，理论最优性与真实投放收益需分别验证。
 - **上线主结果**：按冻结的 30% 触达预算（ab.policy_budget_frac），冠军策略与响应模型策略的全体访问率差为 +0.005 pp（95% CI [-0.023, +0.032] pp，相对 +0.10%），区间跨 0，证据不足以确认提升。探索性扫描（10%、20%、30%、50%）中相对差最大的是 10% 预算（+0.095 pp，相对 +2.09%，CI 不含 0）；它是在 Test 上从多个预算里挑出的最大值，幅度存在选择偏差，只能作为冻结策略后独立复验的候选。以上均为离线估计；这份 Test 在 V1 中已被看过，本次结果只说明隔离后能复现，确认性结论需要新数据或预先设计的线上实验。
 
 ![Qini 与 Uplift 曲线](artifacts/qini_auuc_curves_test.png)
@@ -61,8 +61,8 @@ bash scripts/run_all.sh --full
 | 模式 | Criteo 样本 | Bootstrap | 因果森林训练行数 | DragonNet | 产物目录 | 数据要求 |
 |---|---|---|---|---|---|---|
 | `--smoke` | 5 万（按 treatment×visit×conversion 联合分层） | 100 | 2 万 | 3 轮，批 1,024 | `artifacts/smoke/` | 缺真实数据时自动用合成夹具并打 `SYNTHETIC_DO_NOT_REPORT` 标记 |
-| `--dev` | 100 万 | 500 | 20 万 | ≤ 20 轮，批 8,192 | `artifacts/dev/` | 仅真实数据 |
-| `--full` | 全量 13,979,592 | 500 | 100 万（分层子抽样，耗时如实记录） | ≤ 20 轮，批 8,192 | `artifacts/`、`reports/` | 仅真实数据，核对官方行数与可用内存 |
+| `--dev` | 100 万 | 2,000 | 20 万 | ≤ 20 轮，批 8,192 | `artifacts/dev/` | 仅真实数据 |
+| `--full` | 全量 13,979,592 | 2,000 | 100 万（分层子抽样，耗时如实记录） | ≤ 20 轮，批 8,192 | `artifacts/`、`reports/` | 仅真实数据，核对官方行数与可用内存 |
 
 每阶段耗时、峰值内存、硬件与包版本写入 `run_meta.json`；`manifest.json` 记录数据来源、代码版本、环境、冻结策略与全部产物的指纹。正式报告只由 `--full` 的真实数据产物生成；smoke / dev 生成 `artifacts/<mode>/report_preview.md` 预览，合成数据生成的预览开头有明确标注。V1 报告（策略冻结之前）保留在 [reports/archive/](reports/archive/causal_uplift_report_v1.md) 作对照。
 
@@ -73,11 +73,11 @@ bash scripts/run_all.sh --full
 | `01_rct_audit_and_split.py` | SRM、12 特征 SMD/KS、朴素与 e(X) 加权的 ITT / Wald LATE（95% CI）、依从者分解；稳定 `row_id`，按 `treatment*2+visit` 联合分层切分 Train / Model Valid / Policy Valid / Test = 60 / 10 / 10 / 20；Hillstrom 三臂审计 | `rct_audit.json`、`splits.json`（各段各臂人数、正例数、成员与顺序哈希）、`rct_balance_smd_ks.png`、`rct_itt_vs_late.png` |
 | `02_baseline_vs_uplift.py` | Model Valid 调参与早停的 LightGBM 底座；5 折交叉拟合 μ0/μ1/e（随预测分一起落盘，预测文件不含标签）；Response、S、T、X、DR、IPW-TO、Causal Forest、DragonNet；conversion 消融；Hillstrom 每臂 X-Learner；`--models` 增量训练（按 row_id 与特征指纹校验对齐） | `model_training.json` |
 | `02b_select_and_freeze.py` | 只读验证集：Model Valid 选冠军；Policy Valid 定预算（fixed 模式取配置）、CUPAC 协变量、Hillstrom 参照臂、校准与画像阈值；写入决策哈希与 data / splits / config / model / code 指纹 | `policy/<run_id>/frozen_policy.json`、`selection_log.csv` |
-| `03_evaluation_and_bootstrap.py` | 校验冻结策略后读取 Test； Qini / AUUC（排序口径）与 e(X) 加权的 Uplift@K、10 分位表；500 次配对 Bootstrap + Holm；加权 Qini 稳健性；conversion 方差对比 | `evaluation_summary.json`、`model_comparison.csv`、`qini_auuc_curves_test.png`、`uplift_deciles_test.png`、`bootstrap_ci_forest.png` |
+| `03_evaluation_and_bootstrap.py` | 校验冻结策略后读取 Test； Qini / AUUC（排序口径）与 e(X) 加权的 Uplift@K、10 分位表；2,000 次配对 Bootstrap + Holm（报告蒙特卡洛误差）；加权 Qini 稳健性；conversion 方差对比 | `evaluation_summary.json`、`model_comparison.csv`、`qini_auuc_curves_test.png`、`uplift_deciles_test.png`、`bootstrap_ci_forest.png` |
 | `04_segment_profiling.py` | 高 / 中 / 低 / 负增益分群（预测 vs e(X) 加权实测；切点在 Policy Valid 上冻结）、描述性四类型（自然响应用 μ0(X)，经典名称只作类比）、响应模型补贴浪费（Top-K 按比例分摊并列）、Policy Valid 上拟合的代理决策树 | `segment_profile.json`、`segment_uplift.png`、`segment_feature_heatmap.png` |
 | `05_budget_optimization.py` | e(X) 加权预算前沿（增量 / ROI / iCAC）、V×C 敏感性、Hillstrom 多臂 LP vs 贪心 vs 对偶、百万级拉格朗日对偶（含精确 LP 交叉验证）、24 时段在线 Pacing（静态 / 在线对偶梯度 / PID / 全知上界） | `budget_optimization.json`、`budget_frontier_criteo.png`、`online_pacing_simulation.png`、`lp_allocation_hillstrom.png`、`sensitivity_*.png` |
 | `06_online_ab_plan.py` | 冻结预算下的主结果（e(X) 加权 Hájek，与 5.1 节交叉断言）、探索性预算扫描（单列，不替换主结果）、MDE 样本量与天数、CUPED（CUPAC）与 2000 次仿真、灰度门禁参数 | `ab_plan.json`、`ab_sample_size_cuped.png` |
-| `07_policy_evaluation.py` | 同一对冻结策略上 DM / Hájek / DR（AIPW）并列，两种绝对增量口径对账；重叠性、加权前后 SMD、ESS、决策不一致人群、倾向模型（常数 / 逻辑回归 / LightGBM）× 裁剪敏感性、同一权重下的 ITT / 曝光一阶段 / Wald | `policy_evaluation.json`、`policy_value.csv`、`estimator_reconciliation.csv`、`propensity_sensitivity.csv`、`policy_value_estimators.png` |
+| `07_policy_evaluation.py` | 同一对冻结策略上 DM / Hájek / DR（AIPW）并列，两种绝对增量口径对账；重叠性、加权前后 SMD、ESS、决策不一致人群、倾向模型（常数 / 逻辑回归 / LightGBM）× 裁剪敏感性、同一权重下的 ITT / 曝光一阶段 / Wald；线性化区间与配对 Bootstrap（重算切点 / 固定阈值）区间对照 | `policy_evaluation.json`、`policy_value.csv`、`estimator_reconciliation.csv`、`propensity_sensitivity.csv`、`policy_value_bootstrap.csv`、`policy_value_estimators.png` |
 | `08_robustness.py` | 稳定性附录（默认 `--dev`）：只换训练种子 / 只换切分种子各 5 次，冠军频次、冻结预算下 Hájek 与 DR 差值范围、Qini 均值与标准差、Top-B% 人群重合度 | `robustness.json`、`seed_summary.csv`、`robustness_seeds.png` |
 
 ## 关键工程设计与方法取舍
@@ -88,7 +88,7 @@ bash scripts/run_all.sh --full
 - **交叉拟合**：X / DR / IPW 的伪结果全部来自 5 折 OOF 的 μ0、μ1、e；用纯噪声 + 极易过拟合的树验证 OOF 预测与自身标签无关。
 - **隔离与冻结**：调参、早停（DragonNet 也按损失而非 Qini 早停，避免与冠军选择共用同一指标）与冠军选择只用 Model Valid；预算、基线、CUPAC 协变量、Hillstrom 参照臂、校准、成本档与画像阈值只用 Policy Valid。`02b` 把这些决策连同输入指纹写进 `frozen_policy.json`，03–06 启动时重算指纹并校验决策哈希，不匹配即中止；冻结前读取 Test 标签会被拒绝，同一 run_id 不允许写入不同决策。预测文件不含标签，评估时按 `row_id` 一对一合并。
 - **并列得分**：所有分位 / Top-K 计算都把跨越切点的并列组按比例分摊（等价于随机打散的期望），结果与数据行序无关；按行序打破并列会在 IPW-TO 这类大面积并列的预测上“制造”虚假的 Sleeping Dogs（有专门单测）。
-- **Bootstrap 加速**：指标在预排序上用重抽样计数作权重，O(n) 完成一次重抽样，与按下标重抽样逐位一致（有单测）；全量 Test（约 280 万行）× 8 模型 × 500 次。
+- **Bootstrap 加速**：指标在预排序上用重抽样计数作权重，O(n) 完成一次重抽样，与按下标重抽样逐位一致（有单测）；全量 Test（约 280 万行）× 8 模型 × 2,000 次，并报告 p 值与 CI 端点的蒙特卡洛误差；策略价值另有重算切点的配对 Bootstrap。
 - **DragonNet**：共享表征 + Q0/Q1/倾向三头 + 靶向正则；预处理只在 Train 拟合；MPS / CUDA / CPU 自动选择；`--models dragonnet` 增量训练前校验已存预测分与当前切分逐行对齐。PyTorch 取自 conda-forge，与 LightGBM 共用同一个 OpenMP 运行时（pip 版 torch 自带的 libomp 会与之冲突）。
 - **离散分配与最优性证书**：按 v/c 装满预算不保证净收益最优（两用户反例见 `tests/test_optimality.py`）。二分 λ 后按 (v/c, 原始得分) 补齐，放不下的用户跳过、后面更便宜的仍会考虑；再在阈值附近做只会变好的单点替换。每次分配都报告可行解下界、拉格朗日对偶上界 U(λ) = λB + Σmax(0, v − (1+λ)c) 与差距，并在子样本上用 HiGHS 混合整数规划求精确最优作基准；成本以整数最小货币单位计。
 - **Pacing 与压力测试**：在线配速的目标曲线取参考日的历史花费占比而非流量占比；对照基准是“事后离线可行解”而非理论最优。另做 12 个场景 × 30 次的压力矩阵（流量 ±、质量峰值移动、成本突增、预测噪声、空时段、并列、无正收益），所有轮次硬预算不破。流量 / 质量 / 成本构造全部在 `config.yaml` 中声明，是方法层面的仿真。

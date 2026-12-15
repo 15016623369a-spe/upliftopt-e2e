@@ -52,6 +52,12 @@ def pval(p: float) -> str:
     return "<0.001" if p < 0.001 else f"{p:.3f}"
 
 
+def pholm(v: dict) -> str:
+    """Holm 校正后的 p 值；原始 p 已到重抽样下限 2/(B+1) 时写成“≤”，因为真实值可能更小。"""
+    at_floor = "n_boot" in v and v["p_value"] <= 2 / (v["n_boot"] + 1) + 1e-12
+    return ("≤ " if at_floor else "") + pval(v["p_holm"])
+
+
 def pct_small(x: float) -> str:
     """极小的比例用科学计数法显示，避免 0.000%。"""
     return f"{x * 100:.1e}%" if 0 < abs(x) < 1e-5 else pct(x, 3)
@@ -204,7 +210,7 @@ def build(mode: str) -> str:
       f"显著劣于：{('、'.join(LBL[m] for m in sig_worse)) or '无'}"
       + (f"；与 {'、'.join(LBL[m] for m in rest)} 的差异不显著。" if rest else "。"))
     if resp_vs:
-        w(f"4. **对“错误业务基线”**：冠军相对 Response 模型的 ΔQini = {num(resp_vs['diff_observed'])}（95% CI {ci(resp_vs['ci_low'], resp_vs['ci_high'])}，Holm p = {pval(resp_vs['p_holm'])}，{sig(resp_vs['p_holm'])}）。"
+        w(f"4. **对“错误业务基线”**：冠军相对 Response 模型的 ΔQini = {num(resp_vs['diff_observed'])}（95% CI {ci(resp_vs['ci_low'], resp_vs['ci_high'])}，Holm p = {pholm(resp_vs)}，{sig(resp_vs['p_holm'])}）。"
           + (f"在冻结的 {Bp:.0%} 预算下（5.1 节，e(X) 加权），冠军带来 {intc(f_ch[Bp]['incremental'])} 次增量访问，Response 模型 {intc(f_rs[Bp]['incremental'])} 次"
              f"（{(f_ch[Bp]['incremental'] / f_rs[Bp]['incremental'] - 1) * 100:+.1f}%），随机投放 {intc(f_rd[Bp]['incremental'])} 次；其余预算见 5.1 节前沿（探索性）。" if Bp in f_ch else ""))
     scan = P.get("exploratory_results", [])
@@ -345,10 +351,20 @@ def build(mode: str) -> str:
         rows.append([("★ " if m == champ else "") + LBL[m], num(ev["valid_qini"][m]), f"**{num(t_['qini'])}** {ci(q['ci_low'], q['ci_high'])}",
                      f"{t_['auuc'] * 1000:.3f}", f"{pp(u['observed'])} {ci(u['ci_low'] * 100, u['ci_high'] * 100, lambda v: f'{v:.2f}')}",
                      f"{t_['decile_spearman']:+.3f}", f"{t_['n_negative_deciles']} / {t_['n_sig_negative_deciles']}",
-                     "—" if p_ is None else f"{p_['diff_observed']:+.4f}（{pval(p_['p_holm'])}）"])
+                     "—" if p_ is None else f"{p_['diff_observed']:+.4f}（{pholm(p_)}）"])
     w(table(["模型（按 Test Qini 排序）", "Model Valid Qini", "Test Qini [95% CI]", "AUUC ×1000", "Uplift@20%，e(X) 加权 [95% CI]",
              "分位 Spearman（加权）", "负 / 显著负分位", "冠军−该模型 ΔQini（Holm p）"], rows))
     w(f"\nAUUC 的随机基线 = ATE/2 = {ev['test'][models[0]]['auuc_random'] * 1000:.3f}（×1000）。★ 为 Model Valid 上冻结的冠军。\n")
+    MCb = ev["bootstrap"].get("monte_carlo")
+    if MCb:
+        uns = MCb["unstable_holm_decisions"]
+        w(f"**重抽样次数的蒙特卡洛误差**：配对 Bootstrap {intc(MCb['n_boot'])} 次（每次约 {MCb['seconds_per_rep']:.2f} 秒）。"
+          f"p 值的蒙特卡洛标准误最大 {MCb['max_p_mc_se']:.4f}；百分位 CI 端点的蒙特卡洛半宽最多占 CI 宽度的 {pct(MCb['max_ci_mc_halfwidth_over_ci_width'], 1)}。"
+          + (f"Holm 结论中离 α 太近、可能随重抽样次数改变的比较：{'、'.join(uns)}。" if uns else
+             "所有 Holm 校正后的显著性结论与 α 的距离都超过其蒙特卡洛标准误的 2 倍，不随重抽样次数改变。")
+          + (lambda fl: (f"{len(fl)} 个比较（{'、'.join(LBL.get(m, m) for m in fl)}）的原始 p 值已经到了重抽样次数能分辨的下限 2/(B+1)：没有一次重抽样的差值越过 0，"
+                         "因此它们校正后的 p 值是上限而不是精确值，会随重抽样次数增加而变小，报告时只应写“小于”该值。") if fl else "")(
+              [m for m, v in vs.items() if v["p_value"] <= 2 / (v["n_boot"] + 1) + 1e-12]) + "\n")
     neg_models = [m for m in models if ev["test"][m]["n_sig_negative_deciles"] > 0]
     w("**尾部分位（Sleeping Dogs）检查**：" + (
         "显著为负的分位出现在 " + "、".join(f"{LBL[m]}（{ev['test'][m]['n_sig_negative_deciles']} 个，最末分位 {pp(ev['test'][m]['tail_decile_uplift'], 3)}）" for m in neg_models)
@@ -661,7 +677,15 @@ def build(mode: str) -> str:
           "只有排序指标 Qini / AUUC 沿用标准的未加权定义；"
           f"模型比较受影响较小：3.3 节 e(X) 加权 Qini 与原始 Qini 的排名相关 {ev['robustness_ipw_weighted_qini']['spearman_vs_unweighted']:.3f}，"
           f"冠军{'不变' if ev['robustness_ipw_weighted_qini']['champion_unchanged_among_uplift'] else '发生变化'}。\n")
-    w(f"**主结果（`ab_plan.json → primary_result`）**：{primary_text(P)}。{TEST_SEEN_SHORT}冻结决策见 `frozen_policy.json`，选择日志见 `policy/{F['run_id']}/selection_log.csv`。\n")
+    BTp = (PE or {}).get("bootstrap")
+    if BTp:
+        bp = BTp["budgets"].get(str(Bp)) or BTp["budgets"].get(Bp)
+        qh = bp["hajek_recompute"]
+        boot_note = (f"重算切点的 {intc(BTp['n_boot'])} 次配对 Bootstrap 给出的 Hájek 区间为 {ci(qh['ci_low'] * 100, qh['ci_high'] * 100, lambda v: f'{v:+.3f}')} pp，"
+                     f"与线性化区间的结论{'一致' if BTp['agreement'][f'{Bp}:hajek']['same_conclusion'] else '不一致'}（第 7 节）。")
+    else:
+        boot_note = ""
+    w(f"**主结果（`ab_plan.json → primary_result`）**：{primary_text(P)}。{boot_note}{TEST_SEEN_SHORT}冻结决策见 `frozen_policy.json`，选择日志见 `policy/{F['run_id']}/selection_log.csv`。\n")
     if scan:
         w("**探索性扫描**（不同触达预算下两种策略的离线差异，Test 上 e(X) 加权 Hájek，线性化配对 SE；逐项 95% CI，未做多重比较校正，不能替换主结果）：\n")
         w(table(["预算", "响应模型策略访问率", "冠军策略访问率", "绝对差 [95% CI]", "相对差", "检出该差异所需每组样本（t 检验 / CUPED）", "天数（t 检验 / CUPED）"],
@@ -753,6 +777,39 @@ def build(mode: str) -> str:
           f"{PE['identities']['self_comparison_delta']}、SE = {PE['identities']['self_comparison_se']}；DR 的全投 − 全不投 = {pp(PE['identities']['dr_all_minus_none'], 4)}，"
           f"与 AIPW 平均效应 {pp(PE['identities']['aipw_ate'], 4)} 一致。\n")
         w(f"![estimators](../artifacts/{pre}policy_value_estimators.png)\n")
+        BTr = PE.get("bootstrap")
+        if BTr:
+            ME = {"linearized": "线性化（主口径）", "recompute": "Bootstrap·重算切点", "fixed": "Bootstrap·固定阈值"}
+            w(f"**区间口径对照**（`policy_value_bootstrap.csv`）：主结果的区间按 02b 冻结的口径用影响函数线性化，策略视为固定。"
+              f"这里另做 {intc(BTr['n_boot'])} 次配对 Bootstrap（同一组重抽样用于两种策略与所有预算，每次约 {BTr['seconds_per_rep']:.2f} 秒），分两种部署口径："
+              "“重算切点”在每次重抽样后对两个模型分别重算前 B% 的切点与并列份额，对应每批用户内选前 B%；"
+              "“固定阈值”保持全样本上的选中概率，对应按固定分数阈值投放，并记录触达率漂移。两者都只作敏感性检查，不替换主结果。\n")
+            rows_b = []
+            for b in PE["budgets"]:
+                bb = BTr["budgets"][str(b)] if str(b) in BTr["budgets"] else BTr["budgets"][b]
+                for est in ("hajek", "dr"):
+                    lin = next(r for r in PE["reconciliation"] if r["budget_frac"] == b)
+                    lse = lin[f"population_{est}_diff_se"] / lin["n_users"]
+                    ld = lin[f"population_{est}_diff"] / lin["n_users"]
+                    cells = [f"{b:.0%}" + (" ★" if abs(b - PE["budget_frac"]) < 1e-12 else ""), {"hajek": "Hájek", "dr": "DR"}[est],
+                             f"{pp(ld, 3)} {ci((ld - 1.96 * lse) * 100, (ld + 1.96 * lse) * 100, lambda v: f'{v:+.3f}')}"]
+                    for mode in ("recompute", "fixed"):
+                        q = bb[f"{est}_{mode}"]
+                        cells.append(f"{ci(q['ci_low'] * 100, q['ci_high'] * 100, lambda v: f'{v:+.3f}')}（SD/线性化 SE = {q['sd'] / lse:.2f}）")
+                    sh = bb["share_fixed_b"]
+                    cells.append(f"{pct(sh['p05'], 2)} – {pct(sh['p95'], 2)}" if est == "hajek" else "")
+                    rows_b.append(cells)
+            w(table(["预算", "估计器", f"{ME['linearized']} 差值 [95% CI, pp]", f"{ME['recompute']} [95% CI]", f"{ME['fixed']} [95% CI]",
+                     "固定阈值下冠军策略的触达率 P5–P95"], rows_b))
+            agr = BTr["agreement"]
+            diff_k = [k for k, v in agr.items() if not v["same_conclusion"]]
+            ratios = [v["sd_ratio_recompute_vs_linearized"] for v in agr.values() if v.get("sd_ratio_recompute_vs_linearized")]
+            w(f"\n三种区间{'对所有预算与估计器给出相同的结论（是否覆盖 0）' if not diff_k else '在以下组合上结论不同：' + '、'.join(diff_k)}；"
+              f"Bootstrap 百分位端点的蒙特卡洛半宽最大 {pp(BTr['max_ci_mc_halfwidth'], 4)}。"
+              + (f"重算切点的 SD 与线性化 SE 之比在 {min(ratios):.2f}–{max(ratios):.2f} 之间，"
+                 + ("接近 1，说明切点的重估计对不确定性的贡献很小；" if 0.8 <= min(ratios) and max(ratios) <= 1.25
+                    else "与 1 有明显差距，说明把策略当作固定会低估或高估不确定性；") if ratios else "")
+              + "固定阈值下触达率的漂移范围就是按分数阈值上线时预算的抽样波动。\n")
         w("**两种绝对增量口径对账**（`estimator_reconciliation.csv`）：前沿口径 = 各策略触达人群内的自归一化组间差 × 触达人数，"
           "总体口径 = 全体用户访问率差 × N。两者的子群与分母不同，有限样本中不保证相等；不要用一种口径的点值配另一种口径的区间。\n")
         w(table(["预算", "角色", "前沿口径 B − A [±1.96 SE]", "总体 Hájek B − A [±1.96 SE]", "总体 DR B − A [±1.96 SE]", "前沿 − 总体 Hájek"],
@@ -787,7 +844,7 @@ def build(mode: str) -> str:
     w("## 8. 负结果与方法局限（如实记录）\n")
     items = []
     if not (vs.get("response", {}).get("significant_holm") and vs["response"]["diff_observed"] > 0):
-        items.append(f"**Uplift 模型没有显著打败响应模型（visit）**：冠军 − Response 的 ΔQini = {num(resp_vs['diff_observed'])}，Holm p = {pval(resp_vs['p_holm'])}。"
+        items.append(f"**Uplift 模型没有显著打败响应模型（visit）**：冠军 − Response 的 ΔQini = {num(resp_vs['diff_observed'])}，Holm p = {pholm(resp_vs)}。"
                      f"在 Criteo 上访问倾向与广告增量高度正相关（响应模型前 20% 实测 uplift {pp(wa['response_top']['uplift'], 3)}，冠军前 20% 为 {pp(wa['uplift_top']['uplift'], 3)}），"
                      "因此“按响应率投放”在 visit 上并不像教科书里那样浪费。Uplift 建模的价值需要靠上线 A/B 而非离线点估计证明。")
     if abd["ci_low"] <= 0:
@@ -799,6 +856,10 @@ def build(mode: str) -> str:
                         "但那是看过 Test 后挑出来的，需独立复验。" if sig_scan else "；所有扫描预算下差异都不显著。")
                      + "第 6 节的 +5% / +10% / +15% 只是“可检测的门槛”，不是预期效果。")
     items.append(f"**这份 Test 不是全新的确认集**：{TEST_SEEN}")
+    if PE and PE.get("bootstrap") and not PE["bootstrap"]["all_same_conclusion"]:
+        dk = [k for k, v in PE["bootstrap"]["agreement"].items() if not v["same_conclusion"]]
+        items.append(f"**区间口径影响结论**：线性化区间与 Bootstrap（重算切点 / 固定阈值）区间在 {'、'.join(dk)} 上对“是否覆盖 0”的判断不同；"
+                     "主结果按冻结的线性化口径报告，这些组合的结论应视为不稳健。")
     if PE:
         ph, pd_ = PE["primary"]["hajek"], PE["primary"]["dr"]
         sig_h, sig_d = ph["ci_low"] > 0 or ph["ci_high"] < 0, pd_["ci_low"] > 0 or pd_["ci_high"] < 0
@@ -808,7 +869,7 @@ def build(mode: str) -> str:
                          "两者的分歧说明结果模型或倾向模型至少有一个设定不够好，需要在新数据上复验。")
     if champ != best_test:
         items.append(f"**冠军选择的赢家诅咒**：Model Valid 上冻结的 {LBL[champ]} 在 Test 上排第 {ranked.index(champ) + 1}，Test 最高的是 {LBL[best_test]}；"
-                     "两者差异 " + (f"Holm p = {pval(vs[best_test]['p_holm'])}，{sig(vs[best_test]['p_holm'])}。" if best_test in vs else "见 3.1 表。")
+                     "两者差异 " + (f"Holm p = {pholm(vs[best_test])}，{sig(vs[best_test]['p_holm'])}。" if best_test in vs else "见 3.1 表。")
                      + " 单次验证集点估计选模存在噪声，生产上应结合 Bootstrap CI 选择更简单 / 更稳定的模型。")
     s_tab = ev["test"]["s_learner"]
     if s_tab["qini"] >= max(ev["test"][m]["qini"] for m in models) - 1e-12 or ranked.index("s_learner") < 3:
@@ -998,12 +1059,12 @@ def main() -> None:
     for m in ("smoke", "dev", "full"):
         g.add_argument(f"--{m}", dest="mode", action="store_const", const=m)
     mode = p.parse_args().mode or "full"
-    text = build(mode)
+    text = build(mode).replace("p = ≤ ", "p ≤ ")
     out = ROOT / "reports" / "causal_uplift_report.md" if mode == "full" else ROOT / "artifacts" / mode / "report_preview.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text, encoding="utf-8")
     print(f"report → {out}")
-    block = readme_block(mode)
+    block = readme_block(mode).replace("p = ≤ ", "p ≤ ")
     if mode == "full":
         update_readme(block)
         print("README 核心结论已更新")
