@@ -61,7 +61,7 @@
         "x_learner": 0.002622218659344069,
         "dr_learner": 0.0026572577271119636
       },
-      "seconds_mean": 82.2804715834005,
+      "seconds_mean": 46.224758741800905,
       "top_overlap_min": {
         "response": 0.9830166666666666,
         "t_learner": 0.8923092592592592,
@@ -100,7 +100,7 @@
         "x_learner": 0.011906195967088673,
         "dr_learner": 0.009338862069283863
       },
-      "seconds_mean": 75.47119660840035
+      "seconds_mean": 45.4495888584017
     }
   },
   "rows": [
@@ -108,7 +108,7 @@
       "experiment": "training_seed",
       "seed": 42,
       "champion": "x_learner",
-      "seconds": 66.37323558300159,
+      "seconds": 40.34603975000209,
       "budget_select_on_validation": 0.1,
       "model_valid_qini_response": 0.08360982857188547,
       "model_valid_qini_t_learner": 0.0809982408736248,
@@ -131,7 +131,7 @@
       "experiment": "training_seed",
       "seed": 123,
       "champion": "t_learner",
-      "seconds": 65.90725612500137,
+      "seconds": 42.37186962499982,
       "budget_select_on_validation": 0.2,
       "model_valid_qini_response": 0.083860116635205,
       "model_valid_qini_t_learner": 0.0959178750895651,
@@ -154,7 +154,7 @@
       "experiment": "training_seed",
       "seed": 2026,
       "champion": "t_learner",
-      "seconds": 92.1983952089995,
+      "seconds": 49.126204583997605,
       "budget_select_on_validation": 0.1,
       "model_valid_qini_response": 0.08372081085049456,
       "model_valid_qini_t_learner": 0.08393942907991216,
@@ -177,7 +177,7 @@
       "experiment": "training_seed",
       "seed": 3407,
       "champion": "t_learner",
-      "seconds": 99.31921408400012,
+      "seconds": 50.163194584005396,
       "budget_select_on_validation": 0.3,
       "model_valid_qini_response": 0.08385125751824134,
       "model_valid_qini_t_learner": 0.08555851214919921,
@@ -200,7 +200,7 @@
       "experiment": "training_seed",
       "seed": 9527,
       "champion": "t_learner",
-      "seconds": 87.60425691599994,
+      "seconds": 49.11648516599962,
       "budget_select_on_validation": 0.2,
       "model_valid_qini_response": 0.08334576779763868,
       "model_valid_qini_t_learner": 0.09466463877444303,
@@ -223,7 +223,7 @@
       "experiment": "split_seed",
       "seed": 42,
       "champion": "dr_learner",
-      "seconds": 75.15457458399942,
+      "seconds": 47.86211941700458,
       "budget_select_on_validation": 0.1,
       "model_valid_qini_response": 0.08420256131947794,
       "model_valid_qini_t_learner": 0.09508902045316368,
@@ -246,7 +246,7 @@
       "experiment": "split_seed",
       "seed": 123,
       "champion": "dr_learner",
-      "seconds": 75.90995587500038,
+      "seconds": 45.55163116699987,
       "budget_select_on_validation": 0.1,
       "model_valid_qini_response": 0.10084018158683297,
       "model_valid_qini_t_learner": 0.0816137106654969,
@@ -269,7 +269,7 @@
       "experiment": "split_seed",
       "seed": 2026,
       "champion": "dr_learner",
-      "seconds": 96.55911958300021,
+      "seconds": 60.8392007920047,
       "budget_select_on_validation": 0.1,
       "model_valid_qini_response": 0.08533692085720447,
       "model_valid_qini_t_learner": 0.07308213643041052,
@@ -292,7 +292,7 @@
       "experiment": "split_seed",
       "seed": 3407,
       "champion": "dr_learner",
-      "seconds": 78.49253500000123,
+      "seconds": 37.53728787499858,
       "budget_select_on_validation": 0.2,
       "model_valid_qini_response": 0.0760780009942706,
       "model_valid_qini_t_learner": 0.07487143925410254,
@@ -315,7 +315,7 @@
       "experiment": "split_seed",
       "seed": 9527,
       "champion": "x_learner",
-      "seconds": 51.23979800000052,
+      "seconds": 35.457705041000736,
       "budget_select_on_validation": 0.1,
       "model_valid_qini_response": 0.08610990434720807,
       "model_valid_qini_t_learner": 0.0844436622565796,
@@ -335,5 +335,99 @@
       "top_overlap_vs_seed42_dr_learner": null
     }
   ],
+  "fixed_model_comparison": {
+    "training_seed": {
+      "fixed:x_learner": {
+        "runs": 5,
+        "dr_diff_mean": -0.0004469000638848231,
+        "dr_diff_min": -0.0006297473652473431,
+        "dr_diff_max": -0.0002956146995585795,
+        "dr_positive": 0,
+        "ci_crosses_zero": 5,
+        "qini_diff_mean": -0.0092303061435893,
+        "overlap_mean": 0.7284933333333334
+      },
+      "fixed:t_learner": {
+        "runs": 5,
+        "dr_diff_mean": -0.00030156085489836107,
+        "dr_diff_min": -0.00042417563607234025,
+        "dr_diff_max": -0.00022653443883079966,
+        "dr_positive": 0,
+        "ci_crosses_zero": 5,
+        "qini_diff_mean": -0.008400332532030545,
+        "overlap_mean": 0.7033833333333332
+      },
+      "fixed:dr_learner": {
+        "runs": 5,
+        "dr_diff_mean": -0.0002705890736179133,
+        "dr_diff_min": -0.0006038006503420799,
+        "dr_diff_max": -9.656003257068917e-05,
+        "dr_positive": 0,
+        "ci_crosses_zero": 5,
+        "qini_diff_mean": -0.0041697286480340216,
+        "overlap_mean": 0.7096371092498452
+      },
+      "round_champion": {
+        "runs": 5,
+        "dr_diff_mean": -0.0003277393905695798,
+        "dr_diff_min": -0.0004989756249946769,
+        "dr_diff_max": -0.00022653443883079966,
+        "dr_positive": 0,
+        "ci_crosses_zero": 5,
+        "qini_diff_mean": -0.008173123855177156,
+        "overlap_mean": 0.7057800000000001,
+        "champion_counts": {
+          "t_learner": 4,
+          "x_learner": 1
+        }
+      }
+    },
+    "split_seed": {
+      "fixed:x_learner": {
+        "runs": 5,
+        "dr_diff_mean": -0.000290110895578728,
+        "dr_diff_min": -0.0007051307388923535,
+        "dr_diff_max": 0.00020548947541806545,
+        "dr_positive": 1,
+        "ci_crosses_zero": 5,
+        "qini_diff_mean": -0.0004740346019220354,
+        "overlap_mean": 0.7333266666666667
+      },
+      "fixed:t_learner": {
+        "runs": 5,
+        "dr_diff_mean": -0.0005694128131092414,
+        "dr_diff_min": -0.0009653089680733168,
+        "dr_diff_max": 1.3863729492103688e-05,
+        "dr_positive": 1,
+        "ci_crosses_zero": 5,
+        "qini_diff_mean": -0.006488654395947538,
+        "overlap_mean": 0.7179066666666667
+      },
+      "fixed:dr_learner": {
+        "runs": 5,
+        "dr_diff_mean": -0.0006033452399122387,
+        "dr_diff_min": -0.0012850329103676057,
+        "dr_diff_max": -8.163706846752935e-05,
+        "dr_positive": 0,
+        "ci_crosses_zero": 3,
+        "qini_diff_mean": -0.009047680936034438,
+        "overlap_mean": 0.716679520720855
+      },
+      "round_champion": {
+        "runs": 5,
+        "dr_diff_mean": -0.00043118288733762526,
+        "dr_diff_min": -0.00104628573244435,
+        "dr_diff_max": -8.163706846752935e-05,
+        "dr_positive": 0,
+        "ci_crosses_zero": 4,
+        "qini_diff_mean": -0.004356418549554803,
+        "overlap_mean": 0.7115523577165912,
+        "champion_counts": {
+          "dr_learner": 4,
+          "x_learner": 1
+        }
+      }
+    }
+  },
   "note": "不同切分重复使用同一批原始样本，结果相关；离散程度是稳健性描述，不能当作独立线上实验。因果森林与 DragonNet 未纳入。"
 }

@@ -10,8 +10,21 @@
     "code_sha256": "42127803cc65609e0595b2ff30f9914769912dfdc05613bf767358ff0961003a"
   },
   "git": {
-    "commit": "bbca30d7fddbd5f4a3ef5f3f6d12a05449c058d8",
+    "commit": "281b97082da45c8944191b74d6aecfdcc256af29",
     "dirty": true
+  },
+  "source": {
+    "source_sha256": "ef4d77315f3d1bc63d8ca1156c063cbbadb45df0ee540e422ace725049e3bcdb",
+    "n_source_files": 51,
+    "uncommitted": {
+      ".gitignore": "6e5b9ea3631042b9e46bbfca463c1d5d13251742332af75bbd63612bb20401d0",
+      "artifacts/archive/full/LATEST_baseline.json": "11cea42beb1b95ce9a02372e4f2a376ad3195d5dbc5a3760c7e59bb1bffc3a56",
+      "artifacts/archive/full/full-5e11790b41b1/515d83256c9dc8e7/snapshot.json": "1bb04f8f162b328184980e7f17739be38ee912c299ca26b94a47021dbfe9fed6",
+      "artifacts/dev/report_preview.md": "bb9e93336167ab19c54535613a734073bf7b2fc03703a334cb27f81edcb6816c",
+      "scripts/archive_run.py": "5c3d751ddd428b29382b4be9d4702ae632973d9c5cf4f5cafd9fe4411b91033a",
+      "scripts/build_report.py": "dfa8536cb6bf61d39fa40282f0d9f85c30cad24da9fe112242b2ef0f2ef34d84",
+      "scripts/write_manifest.py": "e61a14b9240849d19f5fad15f17f8cfb8db07baca356d717cb464840160fa7fa"
+    }
   },
   "environment": {
     "platform": "macOS-15.6-arm64-arm-64bit",
@@ -19,7 +32,7 @@
     "cpu_count": 10,
     "python": "3.12.16",
     "memory_total_gb": 17.179869184,
-    "memory_available_gb": 5.611077632,
+    "memory_available_gb": 5.903581184,
     "packages": {
       "numpy": "2.3.5",
       "pandas": "3.1.2",
@@ -168,8 +181,8 @@
       "bytes": 2483
     },
     "report_preview.md": {
-      "sha256": "a34a6bb638b3aace5525f2a4c05ce555c31e5c08148d7adc1f34db8f4fcec66a",
-      "bytes": 60659
+      "sha256": "bb9e93336167ab19c54535613a734073bf7b2fc03703a334cb27f81edcb6816c",
+      "bytes": 60404
     },
     "robustness.json": {
       "sha256": "2d6c1605edf2afd56bb573360956a7ce2dda7c9e6117dbd22f0af3a22f7e39b5",

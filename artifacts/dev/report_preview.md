@@ -54,7 +54,7 @@ SRM 卡方检验（期望 0.85 / 0.15）：χ² = 0.000，p = 1.000。对照组�
 | f10 | +0.0070 | +2.5 | 0.0018 | 是 |
 | f11 | -0.0056 | -2.0 | 0.0008 | 是 |
 
-![balance](../artifacts/dev/rct_balance_smd_ks.png)
+![balance](rct_balance_smd_ks.png)
 
 解读：|SMD| 全部低于 0.05 的实质平衡门槛；但样本量巨大（SMD 标准误约 0.0028），有 7 个特征的差异统计显著。Criteo 官方说明数据由多个增量实验拼接而成 [1]；如果各实验的处理比例不同，拼接后特征就会携带少量处理信息——官方没有公布各实验的处理比例，这只是与 1.3 节交叉拟合倾向模型结果一致的一种解释。对应处理：(1) 倾向得分用交叉拟合 LightGBM 估计并裁剪到 [0.05, 0.95]；(2) 第 3 节用 e(X) 逆概率加权重算 Qini 做稳健性检验。
 
@@ -65,7 +65,7 @@ SRM 卡方检验（期望 0.85 / 0.15）：χ² = 0.000，p = 1.000。对照组�
 | visit | **0.709 pp** [0.594, 0.824] | 1.034 pp [0.927, 1.142] | 3.60% | **20.11 pp** [16.86, 23.37] | 28.75 pp [25.79, 31.70] | 37.63 pp | 12.43% → 41.18% |
 | conversion | **0.094 pp** [0.067, 0.122] | 0.115 pp [0.090, 0.140] | 3.60% | **2.68 pp** [1.90, 3.45] | 3.19 pp [2.50, 3.89] | 5.01 pp | 1.96% → 5.15% |
 
-![itt](../artifacts/dev/rct_itt_vs_late.png)
+![itt](rct_itt_vs_late.png)
 
 - **为什么 LATE 远大于 ITT**：ITT 是“被分配到处理组”的平均效应，96.4% 的处理组用户根本没看到广告（效应为 0），把真实效应稀释了。Wald 估计量 = ITT / 依从率，只在“会被曝光的依从者”上求平均，因此放大约 28 倍。
 - **为什么不能直接比较曝光 vs 未曝光**：曝光是处理后变量，会被曝光的人本身访问倾向就高——依从者在**未处理**状态下的访问率已有 12.43%，而总体对照组只有 3.82%。朴素差值 37.63 pp 中混入了这部分选择偏差（碰撞偏倚）。这也是 exposure 必须被 `causal_guard` 拦在特征之外的原因。
@@ -148,11 +148,11 @@ AUUC 的随机基线 = ATE/2 = 5.174（×1000）。★ 为 Model Valid 上冻结
 
 **并列得分的处理**：DR-Learner 最大的并列得分组占 Test 的 40.4%、IPW-TO 最大的并列得分组占 Test 的 40.0%（伪结果回归早停很早，大片样本落在同一组叶子）。Qini、Uplift@K 与分位表都把跨越切点的并列组按比例分摊（等价于随机打散的期望）。若按数据原始顺序打破并列，Criteo 文件是多个子实验拼接而成、行序本身携带效应差异，会在尾部分位“制造”出虚假的显著负效应——这个陷阱在开发中真实出现过，`tests/test_uplift_metrics.py::test_deciles_and_uplift_at_k_ignore_row_order_within_ties` 专门覆盖。
 
-![curves](../artifacts/dev/qini_auuc_curves_test.png)
+![curves](qini_auuc_curves_test.png)
 
-![deciles](../artifacts/dev/uplift_deciles_test.png)
+![deciles](uplift_deciles_test.png)
 
-![forest](../artifacts/dev/bootstrap_ci_forest.png)
+![forest](bootstrap_ci_forest.png)
 
 ### 3.2 预设的方法论对比（配对 Bootstrap，未做多重校正）
 
@@ -209,9 +209,9 @@ AUUC 的随机基线 = ATE/2 = 5.174（×1000）。★ 为 Model Valid 上冻结
 | 低增益 | 30.0% | 0.053 pp | 0.009 pp [-0.098, 0.116] | 0.23% | 0.24% | f0、f2、f8 |
 | 负增益 | 10.0% | -0.404 pp | 0.598 pp [-0.298, 1.494] | 5.50% | 6.10% | f8、f9、f0 |
 
-![seg](../artifacts/dev/segment_uplift.png)
+![seg](segment_uplift.png)
 
-![heat](../artifacts/dev/segment_feature_heatmap.png)
+![heat](segment_feature_heatmap.png)
 
 - **负增益人群（Sleeping Dogs）**：模型预测 τ̂<0 的 10.0% 用户，实测 uplift = 0.598 pp（95% CI [-0.298, 1.494] pp）。实测并不显著为负——在 visit 上**没有发现真正的反感人群**，模型给出的负值主要是估计噪声；对这群人的正确动作是“不值得花钱”而非“必须规避”。
 - **高增益人群**：29.8% 的用户实测 uplift = 2.214 pp，是全体 ATE（1.035 pp）的 2.1 倍。
@@ -266,7 +266,7 @@ AUUC 的随机基线 = ATE/2 = 5.174（×1000）。★ 为 Model Valid 上冻结
 | 70% | 948 [528, 1,369] / +2% / 2.952 | 1,641 [1,150, 2,132] / +76% / 1.706 | 1,544 [1,087, 2,001] / +65% / 1.813 |
 | 100% | 1,673 [1,177, 2,169] / +25% / 2.391 | 1,673 [1,177, 2,169] / +25% / 2.391 | 1,673 [1,177, 2,169] / +25% / 2.391 |
 
-![frontier](../artifacts/dev/budget_frontier_criteo.png)
+![frontier](budget_frontier_criteo.png)
 
 净收益最大的触达比例：Random 100%（净收益 1,019，ROI +25%）；Response 模型 20%（净收益 4,027，ROI +503%）；Causal Forest 10%（净收益 3,248，ROI +812%）。
 
@@ -275,7 +275,7 @@ AUUC 的随机基线 = ATE/2 = 5.174（×1000）。★ 为 Model Valid 上冻结
 **V × C 敏感性**：冠军 τ̂ 先在 Policy Valid 上分箱 + PAVA 校准为真实 uplift（02b 冻结）（e(X) 加权组间差），决策规则“V·τ̂ > C 才触达”。36 个 (V, C) 组合中有 25 个优于最优一刀切策略；最大提升出现在 V=8.0, C=0.08（每千人 +36.42，触达 20%），最差为 V=8.0, C=0.005（每千人 -7.01）。
 一刀切策略的盈亏平衡点是 C/V = 全量加权 ATE = 0.836%（低于它全投更好，高于它全不投更好）。C/V 在平衡点 0.5–2 倍以内的 16 个组合，精准触达平均每千人多赚 14.93；其余 20 个组合平均 1.71——成本远低于平衡点时全投已接近最优，远高于时几乎没人值得投，模型的价值集中在平衡点附近。
 
-![vc](../artifacts/dev/sensitivity_criteo_value_cost.png)
+![vc](sensitivity_criteo_value_cost.png)
 
 ### 5.2 Hillstrom 多臂线性规划（毛利率 0.3，邮件成本 {'Mens E-Mail': 0.12, 'Womens E-Mail': 0.06}）
 
@@ -297,9 +297,9 @@ AUUC 的随机基线 = ATE/2 = 5.174（×1000）。★ 为 Model Valid 上冻结
 - **一刀切对照**（每千人）：全发 Mens E-Mail +57.0 ± 186.8；全发 Womens E-Mail +7.5 ± 169.5。
 - **预测与实测的落差**：LP 的预测目标（模型认为能赚的钱）远高于 IPW 实测值，且 Test 仅 12,800 人、spend 重尾，实测置信区间普遍跨 0。也就是说，这里能确认的是**优化器正确**（约束满足、LP ≥ 贪心、对偶一致），**不能**确认 LP 分配在 Hillstrom 上的离线收益显著优于贪心或随机——见第 8 节。
 
-![lp](../artifacts/dev/lp_allocation_hillstrom.png)
+![lp](lp_allocation_hillstrom.png)
 
-![lpsens](../artifacts/dev/sensitivity_hillstrom_lp.png)
+![lpsens](sensitivity_hillstrom_lp.png)
 
 ### 5.3 百万级离散预算分配的最优性证书与 24 时段在线 Pacing（Criteo Test）
 
@@ -330,7 +330,7 @@ AUUC 的随机基线 = ATE/2 = 5.174（×1000）。★ 为 Model Valid 上冻结
 
 预测价值之比描述的是这一个仿真日的相对表现；净收益上界针对预测净收益，两者分列。离线增量是 Test 上的估计，有抽样误差，在线策略的离线增量偶尔高于事后基准也可能发生。本场景下在线对偶梯度（η = 0.5）的预测价值为基准的 99.4%，静态 λ0 在第 20 时花光预算。
 
-![pacing](../artifacts/dev/online_pacing_simulation.png)
+![pacing](online_pacing_simulation.png)
 
 **压力测试矩阵**（`pacing_trials.csv`，12 个场景 × 30 次，共 1,440 次运行，超预算 0 次）：从 Test 抽取 200,000 人的用户池，按有放回抽样真实扩充 / 缩减当日到达人数，预算按正常流量的预期制定；各算法共享同一轮到达流、成本与价值，控制器参数只用参考日确定。预测价值 Σv·x（v 为校准后的预测增量价值；噪声场景下控制器看到带噪价值、评价用无噪价值），不含实测增量。
 
@@ -351,7 +351,7 @@ AUUC 的随机基线 = ATE/2 = 5.174（×1000）。★ 为 Model Valid 上冻结
 
 所有轮次都没有超预算；无正收益场景下所有策略都不投放。在线对偶梯度表现最差的场景是 `quality_peak_morning`（均值 82.0%）——它跟踪的是参考日的消耗曲线，高质量流量换到别的时段时，控制器会按旧曲线把预算留给已经变差的时段，说明配速方案依赖历史曲线的代表性。
 
-![stress](../artifacts/dev/pacing_stress.png)
+![stress](pacing_stress.png)
 
 ## 6. 线上灰度 A/B 与 CUPED（`06_online_ab_plan.py` → `ab_plan.json`）
 
@@ -422,7 +422,7 @@ AUUC 的随机基线 = ATE/2 = 5.174（×1000）。★ 为 Model Valid 上冻结
 
 仿真规模：规划每组 2,114,332 人，实际仿真每组 50,000 人（受 Test 规模限制，功效数字对应缩小后的样本，不等于规划样本下的功效）；结果池为 Test 的真实 visit（无处理效应注入时即 A/A）。
 
-![ab](../artifacts/dev/ab_sample_size_cuped.png)
+![ab](ab_sample_size_cuped.png)
 
 **灰度方案与门禁（预先声明）**：
 
@@ -447,7 +447,7 @@ AUUC 的随机基线 = ATE/2 = 5.174（×1000）。★ 为 Model Valid 上冻结
 
 冻结的 30% 预算下，DR 与 Hájek 的点估计相差 -0.0038 pp，方向一致，两者的区间都覆盖 0。DM 的区间明显更窄，因为它不含结果噪声、只反映结果模型自身的判断，外推偏差无法从它的 SE 中看出。运行时恒等式：同一策略自比差值 = 0.0、SE = 0.0；DR 的全投 − 全不投 = 0.7621 pp，与 AIPW 平均效应 0.7621 pp 一致。
 
-![estimators](../artifacts/dev/policy_value_estimators.png)
+![estimators](policy_value_estimators.png)
 
 **区间口径对照**（`policy_value_bootstrap.csv`）：主结果的区间按 02b 冻结的口径用影响函数线性化，策略视为固定。这里另做 2,000 次配对 Bootstrap（同一组重抽样用于两种策略与所有预算，每次约 0.01 秒），分两种部署口径：“重算切点”在每次重抽样后对两个模型分别重算前 B% 的切点与并列份额，对应每批用户内选前 B%；“固定阈值”保持全样本上的选中概率，对应按固定分数阈值投放，并记录触达率漂移。两者都只作敏感性检查，不替换主结果。
 
