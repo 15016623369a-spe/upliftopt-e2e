@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 import pandas as pd
 
-from src.causal.policy_gap import GROUPS, aipw_psi, bootstrap_gap, decompose
+from src.causal.policy_gap import aipw_psi, bootstrap_gap, decompose
 from src.causal.policy_value import dr_pair
 from src.data.loader import split_path
 from src.experiment.ab_design import topk_policy
