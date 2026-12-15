@@ -10,8 +10,36 @@
     "code_sha256": "42127803cc65609e0595b2ff30f9914769912dfdc05613bf767358ff0961003a"
   },
   "git": {
-    "commit": "bbca30d7fddbd5f4a3ef5f3f6d12a05449c058d8",
+    "commit": "cc5354489db63c56b57d00387f319462fc547cd2",
     "dirty": true
+  },
+  "source": {
+    "source_sha256": "95b74eec6e8e73b676ec3724049bd2e9699df44c9361b4d687e7f59e7c92076c",
+    "n_source_files": 57,
+    "uncommitted": {
+      "README.md": "a5cb9b25d4d50e45e2faef809f58c6f8b606785c1df43c87252948c7888b2978",
+      "artifacts/analysis/accepted.json": "61e4b898fd82c5b2a0097ab5397a293a8fc8d6aa86a5171ff9d155d0a7bde0ca",
+      "artifacts/analysis/f5d2b719803fe8bc/analysis_manifest.json": "884a7e024e3d0dad2dcf499737c6fc93e3216574bde9d2b05a3f460ac5272fae",
+      "artifacts/analysis/f5d2b719803fe8bc/cost_diagnostics.csv": "18b9524d4235c89a21d8e5c6716cb65d54c90cb9874a2233a3c62e879be73dba",
+      "artifacts/analysis/f5d2b719803fe8bc/monetary_pairs.csv": "629260db4f9070feba18d7924ea1bb58b48c5a3d95230d39c613ad9e328bc11c",
+      "artifacts/analysis/f5d2b719803fe8bc/monetary_policy.csv": "f6b03776043639577ecff7aaf1ffbc7b1c491aba0aaae308b9bb0b7f134ac205",
+      "artifacts/analysis/f5d2b719803fe8bc/monetary_summary.json": "bf3036ad08758f7b971ef2998ab645c3fb46c9fa8bc04508829af908d28422cd",
+      "artifacts/analysis/f5d2b719803fe8bc/net_profit_by_budget.png": "79b2ce15328f3b3fed400450f6b337a86d9f7861abf303c9d2a0610636f94146",
+      "artifacts/analysis/f5d2b719803fe8bc/timing.json": "229c6d707c860ba3919b3d9172cb5ac62260058c043d89321aeac863d5f0104a",
+      "artifacts/analysis/f5d2b719803fe8bc/value_sensitivity.csv": "fa08292a4fda33e704be1e14df0a6efbeca093f574763454be66aec1c542e0bb",
+      "artifacts/analysis/fabac3b7161f1c71/analysis_manifest.json": "80085ef1209df62f1d39ae5151187c1f76dbe5a5cd5a76bc230f3b412fbe3eaa",
+      "artifacts/analysis/fabac3b7161f1c71/policy_gap.csv": "f11a5a4fe5d49eb5ca7a6ebb56c0a3fd2615dd26f55c712dea36df2852f1353a",
+      "artifacts/analysis/fabac3b7161f1c71/policy_gap.png": "84b108c62a97433c10ae12181a2f011490cdb984be7c4b7bc40a1af85aacfa44",
+      "artifacts/analysis/fabac3b7161f1c71/policy_gap_summary.json": "f395d304bb2c2da7cd59e291c7aba6b08291f15c2a2b214b7ed1741dd23127a0",
+      "artifacts/analysis/fabac3b7161f1c71/switch_contribution.png": "7c6c8d85ad0e994d1379849c704c8cf6c9ec28a2d7f0fc345af1b46c1efb3d85",
+      "artifacts/analysis/fabac3b7161f1c71/switch_groups.csv": "fe3ebd417e434e8919b9ffab9db1d9fe92a36e8a808d99a29525b8d57a425c1d",
+      "artifacts/analysis/fabac3b7161f1c71/timing.json": "4d7df034e89ff39633acf68e142a4bac94f58a5be169f6a579b2df82be5a3f3f",
+      "artifacts/archive/full/LATEST_analysis_monetary.json": "d4eb6a48206f2849f407b55d618f1eb1c1f0999336c0c4395f2812962834bb71",
+      "artifacts/archive/full/LATEST_analysis_policy_gap.json": "1330a6d21d187cc7e6d69c5464389f029932f6742219a76dff31346d693f61d0",
+      "artifacts/archive/full/full-5e11790b41b1/5465d706390dd0b0/snapshot.json": "e9d4820e4eee78002c8d7f2b29d8ca650063a7fd327d057fd25714bb8c6bb553",
+      "artifacts/archive/full/full-5e11790b41b1/af90d95d93167f85/snapshot.json": "4bb702f97a1eada3cd08d8995d46d985b538bf7f9f523ac523d77b9a2f7a3d0f",
+      "reports/causal_uplift_report.md": "9ac39b0abae234bcbf3d66a61c0327fe48e273ecf106d7b8bb95c93dbddcb411"
+    }
   },
   "environment": {
     "platform": "macOS-15.6-arm64-arm-64bit",
@@ -19,7 +47,7 @@
     "cpu_count": 10,
     "python": "3.12.16",
     "memory_total_gb": 17.179869184,
-    "memory_available_gb": 5.538185216,
+    "memory_available_gb": 4.40311808,
     "packages": {
       "numpy": "2.3.5",
       "pandas": "3.1.2",

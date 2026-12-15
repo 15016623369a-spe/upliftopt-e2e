@@ -537,6 +537,8 @@ bash scripts/run_all.sh --full
 python experiments/08_robustness.py --dev   # 稳定性附录
 python experiments/09_policy_gap.py --full   # 附录 B，只读
 python experiments/10_monetary_budget.py --full --config configs/monetary_analysis.yaml   # 附录 C，只读
+python scripts/archive_run.py --full --analysis <analysis_id>   # 对上面两个编号各执行一次
+python scripts/build_report.py --full && python scripts/write_manifest.py --full
 python scripts/archive_run.py --full --verify-only
 ```
 
