@@ -1,0 +1,53 @@
+{
+  "snapshot_id": "ae84f6c8262bf835",
+  "kind": "analysis_monetary",
+  "mode": "full",
+  "parent_run_id": "full-5e11790b41b1",
+  "decision_sha256": "cd0a6ca631ae6adcaa74f647061bedf0ab785e78f3b6de8ca28c0ea5f730018c",
+  "analysis_id": "fd62d15143dc5869",
+  "analysis": "monetary",
+  "files": [
+    {
+      "path": "artifacts/analysis/fd62d15143dc5869/analysis_manifest.json",
+      "bytes": 1743,
+      "sha256": "e740e3f6e15688c603126f5e88a41f60b1b1c33137f3ad1291127813770a2abb"
+    },
+    {
+      "path": "artifacts/analysis/fd62d15143dc5869/cost_diagnostics.csv",
+      "bytes": 2187,
+      "sha256": "0db86bf8fe8818a6d9f390123c044198d1ea5d687ff34c7b643b02c36257adcb"
+    },
+    {
+      "path": "artifacts/analysis/fd62d15143dc5869/monetary_pairs.csv",
+      "bytes": 51082,
+      "sha256": "862a7121654ec71213fcf5777fee72e522989ae3a6e4b2183e2a04bbb1045bbc"
+    },
+    {
+      "path": "artifacts/analysis/fd62d15143dc5869/monetary_policy.csv",
+      "bytes": 47272,
+      "sha256": "e3b8b70cbf4504a6fc6edfff4c7cee61d774c5daa3b71eae27cb55c2b0d43728"
+    },
+    {
+      "path": "artifacts/analysis/fd62d15143dc5869/monetary_summary.json",
+      "bytes": 8888,
+      "sha256": "085335622b9f1b6aa66a460712e9f4e030b2c59c9bb3a442f56b254445fd78df"
+    },
+    {
+      "path": "artifacts/analysis/fd62d15143dc5869/net_profit_by_budget.png",
+      "bytes": 189457,
+      "sha256": "79b2ce15328f3b3fed400450f6b337a86d9f7861abf303c9d2a0610636f94146"
+    },
+    {
+      "path": "artifacts/analysis/fd62d15143dc5869/value_sensitivity.csv",
+      "bytes": 114693,
+      "sha256": "fc46bce62db85490cd9ba79eef3cc9f6c29f5395752e1bdafe3b2a780570ed49"
+    }
+  ],
+  "n_files": 7,
+  "bytes": 415322,
+  "archived_at_unix": 1797337755,
+  "git": {
+    "commit": "8d4c80a692b41445226217615569d6fc8ea2c3c5",
+    "dirty": true
+  }
+}

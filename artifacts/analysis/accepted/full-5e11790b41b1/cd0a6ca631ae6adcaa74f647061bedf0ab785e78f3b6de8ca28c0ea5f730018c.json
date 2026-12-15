@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "mode": "full",
+  "parent_run_id": "full-5e11790b41b1",
+  "decision_sha256": "cd0a6ca631ae6adcaa74f647061bedf0ab785e78f3b6de8ca28c0ea5f730018c",
+  "analyses": {
+    "monetary": "fd62d15143dc5869",
+    "policy_gap": "fabac3b7161f1c71"
+  }
+}

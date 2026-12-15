@@ -1,0 +1,11 @@
+{
+  "seconds": 865.5,
+  "probe_seconds_per_round": 0.451,
+  "bootstrap_seconds": 765.9,
+  "peak_rss_gb": 2.03,
+  "git": {
+    "commit": "78b8bd66c73b10eabc75c077cc9cceadd3274961",
+    "dirty": false
+  },
+  "finished_at_unix": 1797336692
+}

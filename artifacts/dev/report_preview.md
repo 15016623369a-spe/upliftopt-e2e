@@ -18,10 +18,12 @@
 
 ## 0. 结论摘要
 
+> 在已观察过的 Criteo 测试样本中，Causal Forest 相对 Response 的 Qini 差为 -0.0117（Holm 校正后不显著）。冻结触达人数比例为 30% 时，两种策略的全体访问率差经 Hájek 估计为 -0.0898 个百分点，95% 置信区间 [-0.1955, +0.0159]，区间跨 0；DR 估计为 -0.0936 个百分点，95% 置信区间 [-0.1892, +0.0019]，区间跨 0。当前证据不足以确认该预算下的策略提升。
+
 1. **随机化可信，但有可度量的轻微不平衡**：P(T=1) = 0.8500（设计 0.85，SRM p = 1.000）；12 个特征最大 |SMD| = 0.0466（`f3`），全部低于 0.05 门槛，但 7 个特征在 0.001 水平统计显著，交叉拟合倾向得分模型在 Model Valid 上的 AUC = 0.5080，因此 X / DR / IPW 全部使用估计的 e(X) 而非常数 0.85。
 2. **ITT 远小于 LATE，且效应量对调整方法敏感**：处理组实际曝光率只有 3.60%。visit 的朴素组间差 ITT = 1.034 pp，用交叉拟合 e(X) 加权后为 0.709 pp（95% CI [0.594, 0.824] pp）；LATE 分别为 28.75 pp 与 20.11 pp（[16.86, 23.37] pp）。由朴素改为加权，ITT 下降 31.5%（以朴素值为分母）；反过来朴素值比加权值高 45.9%（以加权值为分母）。这说明结论对协变量调整敏感，但不能把差异全部归因于子实验分配率，也不能把加权值当作已知真值（见 1.3 节与参考资料）。全报告以加权口径为主、并列朴素值。
 3. **模型对比**：02b 按 Model Valid Qini 冻结的冠军是 **Causal Forest**（Model Valid Qini 0.0990）；Test 上 Qini 最高的是 **S-Learner**（0.0990）。配对 Bootstrap（2000 次，Holm 校正）下，冠军显著优于：无；显著劣于：无；与 Response 模型、S-Learner、T-Learner、X-Learner、DR-Learner、IPW-TO、DragonNet 的差异不显著。
-4. **对“错误业务基线”**：冠军相对 Response 模型的 ΔQini = -0.0117（95% CI [-0.0321, 0.0074]，Holm p = 1.000，不显著）。在冻结的 30% 预算下（5.1 节，e(X) 加权），冠军带来 1,330 次增量访问，Response 模型 1,575 次（-15.6%），随机投放 456 次；其余预算见 5.1 节前沿（探索性）。
+4. **对按响应率排序的业务基线**：Response 模型优化的是响应概率 P(Y=1|X)，不是增量，因此评价时另看增量收益。冠军相对 Response 模型的 ΔQini = -0.0117（95% CI [-0.0321, 0.0074]，Holm p = 1.000，不显著）。在冻结的 30% 预算下（5.1 节，e(X) 加权），冠军带来 1,330 次增量访问，Response 模型 1,575 次（-15.6%），随机投放 456 次；其余预算见 5.1 节前沿（探索性）。
 5. **主结果（冻结策略）**：按冻结的 30% 触达预算（ab.policy_budget_frac），冠军策略与响应模型策略的全体访问率差为 -0.090 pp（95% CI [-0.196, +0.016] pp，相对 -1.89%），区间跨 0，证据不足以确认提升。这份 Test 在 V1 中已被看过，本次结果只说明隔离后能复现，确认性结论需要新数据或预先设计的线上实验。探索性扫描（10%、20%、30%、50%）中相对差最大的是 10% 预算（+0.045 pp，相对 +1.00%，CI 含 0）；它是在 Test 上从多个预算里挑出的最大值，幅度存在选择偏差，只能作为冻结策略后独立复验的候选。CUPAC 协变量（cupac_response_score）在 Policy Valid 上选定，按其估计的方差缩减 33.2% 规划样本量（Test 实际缩减 33.4%）。
 
 ## 1. RCT 随机化审计（`01_rct_audit_and_split.py` → `rct_audit.json`）
@@ -142,7 +144,7 @@ S-Learner 中 `treatment` 只占全部分裂的 3.0%（效应只能靠少数分�
 
 AUUC 的随机基线 = ATE/2 = 5.174（×1000）。★ 为 Model Valid 上冻结的冠军。
 
-**重抽样次数的蒙特卡洛误差**：配对 Bootstrap 2,000 次（每次约 0.32 秒）。p 值的蒙特卡洛标准误最大 0.0111；百分位 CI 端点的蒙特卡洛半宽最多占 CI 宽度的 3.9%。所有 Holm 校正后的显著性结论与 α 的距离都超过其蒙特卡洛标准误的 2 倍，不随重抽样次数改变。
+**重抽样次数的蒙特卡洛误差**：配对 Bootstrap 2,000 次（每次约 0.32 秒）。p 值的蒙特卡洛标准误最大 0.0111；百分位 CI 端点的蒙特卡洛半宽最多占 CI 宽度的 3.9%。在当前重抽样次数及蒙特卡洛误差诊断下，Holm 校正后的结论较稳定：与 α 的距离都超过其蒙特卡洛标准误的 2 倍。
 
 **尾部分位（Sleeping Dogs）检查**：所有模型的 10 个分位都没有显著为负的实测 uplift；冠军最末分位为 0.596 pp。
 
@@ -270,7 +272,7 @@ AUUC 的随机基线 = ATE/2 = 5.174（×1000）。★ 为 Model Valid 上冻结
 
 净收益最大的触达比例：Random 100%（净收益 1,019，ROI +25%）；Response 模型 20%（净收益 4,027，ROI +503%）；Causal Forest 10%（净收益 3,248，ROI +812%）。
 
-若沿用未加权组间差，30% 预算下冠军的增量 / N 会从 0.665 pp 变为 0.803 pp（+21%），增量数与 ROI 都会被高估；本节已改用加权口径，并在第 6 节与策略价值估计做交叉断言。
+在本样本 30% 人数预算下，冠军的未加权增量估计比加权估计高约 21%（增量 / N：加权 0.665 pp，未加权 0.803 pp），增量数与 ROI 随口径同向变化。两种估计相差多少可以计算，真实偏差方向尚未识别；本节采用加权口径，并在第 6 节与策略价值估计做交叉断言。
 
 **V × C 敏感性**：冠军 τ̂ 先在 Policy Valid 上分箱 + PAVA 校准为真实 uplift（02b 冻结）（e(X) 加权组间差），决策规则“V·τ̂ > C 才触达”。36 个 (V, C) 组合中有 25 个优于最优一刀切策略；最大提升出现在 V=8.0, C=0.08（每千人 +36.42，触达 20%），最差为 V=8.0, C=0.005（每千人 -7.01）。
 一刀切策略的盈亏平衡点是 C/V = 全量加权 ATE = 0.836%（低于它全投更好，高于它全不投更好）。C/V 在平衡点 0.5–2 倍以内的 16 个组合，精准触达平均每千人多赚 14.93；其余 20 个组合平均 1.71——成本远低于平衡点时全投已接近最优，远高于时几乎没人值得投，模型的价值集中在平衡点附近。
@@ -382,7 +384,7 @@ AUUC 的随机基线 = ATE/2 = 5.174（×1000）。★ 为 Model Valid 上冻结
 | Response 模型 | 4.761% | 4.754%（-0.0061 pp） | 4.800%（+0.039 pp） | +14% |
 | Causal Forest | 4.638% | 4.665%（+0.0268 pp） | 4.731%（+0.093 pp） | +21% |
 
-  新估计与 5.1 节口径的最大差距 0.0268 pp，已作为运行时断言（阈值 0.06 pp）；旧估计最多偏高 0.093 pp。最后一列是若沿用未加权组间差时增量被高估的幅度。
+  新估计与 5.1 节口径的最大差距 0.0268 pp，已作为运行时断言（阈值 0.06 pp）；旧估计与该口径最多相差 +0.093 pp。最后一列是未加权组间差的增量估计相对加权估计的差异幅度；它衡量口径差异，不代表已知的偏差方向。
 - **对全量 ATE 的影响**：朴素组间差（即第 1 节的 ITT 口径）为 1.035 pp，e(X) 加权 Hájek 为 0.836 pp；按 e(X) 分位数分层（5 层 0.938 pp、10 层 0.857 pp、20 层 0.837 pp、50 层 0.792 pp）越细越接近加权值。因此全报告的效应量（第 1 节并列的加权 ITT / LATE、第 3 节 Uplift@K 与分位表、第 4 节人群画像、5.1 / 5.3 节预算、本节策略价值）都用 e(X) 加权口径；只有排序指标 Qini / AUUC 沿用标准的未加权定义；模型比较受影响较小：3.3 节 e(X) 加权 Qini 与原始 Qini 的排名相关 0.976，冠军不变。
 
 **主结果（`ab_plan.json → primary_result`）**：按冻结的 30% 触达预算（ab.policy_budget_frac），冠军策略与响应模型策略的全体访问率差为 -0.090 pp（95% CI [-0.196, +0.016] pp，相对 -1.89%），区间跨 0，证据不足以确认提升。重算切点的 2,000 次配对 Bootstrap 给出的 Hájek 区间为 [-0.195, +0.013] pp，与线性化区间的结论一致（第 7 节）。这份 Test 在 V1 中已被看过，本次结果只说明隔离后能复现，确认性结论需要新数据或预先设计的线上实验。冻结决策见 `frozen_policy.json`，选择日志见 `policy/dev-f2e625aa2e92/selection_log.csv`。
@@ -492,12 +494,12 @@ AUUC 的随机基线 = ATE/2 = 5.174（×1000）。★ 为 Model Valid 上冻结
 8. **因果森林的计算瓶颈**：GRF 只用了 33.3% 的训练数据就耗时 27 秒，而 LightGBM 元学习器用全量数据只需 3–7 秒。另外，LightGBM 的 OpenMP 线程默认会自旋等待，可能抢占 econml 的 joblib 并行；所有入口统一设置 `OMP_WAIT_POLICY=PASSIVE`（`engineering_benchmark.json`：100,000 行真实数据、系统 1 分钟负载 11–14，默认 23.3 秒 vs PASSIVE 22.5 秒，比值 1.04）。开发中曾在合成数据上观察到默认设置下因果森林明显变慢，但这个受控基准没有复现，因此它只是一个无代价的防护（PASSIVE 下拟合没有变慢），不作为结论。
 9. **没有找到真实的 Sleeping Dogs**：模型标出的负增益人群实测 uplift 不显著为负（0.598 pp）。
 10. **Hillstrom LP 的离线收益不可分辨**：见 5.2，测试集小、spend 重尾，IPW 置信区间跨 0；LP 相对贪心 / 随机的优势只体现在“预测目标”上。
-11. **深度因果网络在 12 维稠密表格上没有显著优于树模型元学习器**：DragonNet − X-Learner 的 ΔQini = +0.0134（p = 0.173），训练 26 秒（`mps`）。整体校准上，τ̂ 均值减去 e(X) 加权 ATE：DragonNet -0.021 pp，X-Learner -0.090 pp。在只有 12 个匿名连续特征的数据上，GBDT 的分裂已能捕捉主要异质性，深度表征没有额外信息可挖；DragonNet 的优势在于高维稀疏 ID / 序列特征的 Embedding、多处理臂共享表征与端到端联合训练，这些场景本数据无法检验。另外 MPS 上的浮点运算不保证逐位可复现，重跑的 Valid Qini 可能有小幅波动。
-12. **多种子稳定性（dev，训练种子）不支持冻结预算下的提升**：5 次运行中 DR 差值为正的比例 0%（范围 -0.050 pp – -0.023 pp），Test Qini 均值最高的是 Response 模型；冠军频次 T-Learner ×4、X-Learner ×1。
-13. **多种子稳定性（dev，切分种子）不支持冻结预算下的提升**：5 次运行中 DR 差值为正的比例 0%（范围 -0.105 pp – -0.008 pp），Test Qini 均值最高的是 Response 模型；冠军频次 DR-Learner ×4、X-Learner ×1。
+11. **深度因果网络在 12 维稠密表格上没有显著优于树模型元学习器**：DragonNet − X-Learner 的 ΔQini = +0.0134（p = 0.173），训练 26 秒（`mps`）。整体校准上，τ̂ 均值减去 e(X) 加权 ATE：DragonNet -0.021 pp，X-Learner -0.090 pp。本次数据、模型和训练配置下，未观察到 DragonNet 相对 X-Learner 的显著 Qini 优势，这不等于深度表征在其他配置下没有价值；DragonNet 的优势在于高维稀疏 ID / 序列特征的 Embedding、多处理臂共享表征与端到端联合训练，这些场景本数据无法检验。另外 MPS 上的浮点运算不保证逐位可复现，重跑的 Valid Qini 可能有小幅波动。
+12. **多种子稳定性（dev，训练种子）不支持冻结预算下的提升**：每轮重新选出的冠军在 5 次运行中 DR 差值为正的比例 0%（范围 -0.050 pp – -0.023 pp），Test Qini 均值最高的是 Response 模型；冠军频次 T-Learner ×4、X-Learner ×1。
+13. **多种子稳定性（dev，切分种子）不支持冻结预算下的提升**：每轮重新选出的冠军在 5 次运行中 DR 差值为正的比例 0%（范围 -0.105 pp – -0.008 pp），Test Qini 均值最高的是 Response 模型；冠军频次 DR-Learner ×4、X-Learner ×1。
 14. **在线对偶梯度在不利场景下明显退化**：压力测试 `quality_peak_morning` 中它的预测价值只有事后基准的 82.0%（P5 81.3%）。配速依赖参考日消耗曲线的代表性，上线前需要按日内质量变化更新目标曲线或加入实时质量估计。
 15. **Pacing 结论来自仿真**：24 时段的流量曲线、人群质量倾斜与 25% 的流量超预期都是 `config.yaml` 中声明的构造，不是 Criteo 的真实到达时间；它验证的是控制方法在“流量超预期 + 日内质量波动”下的相对表现，绝对收益数字不能外推到真实投放。
-16. **朴素与加权 ITT 差距大，且无法判断哪一个更接近真值**：交叉拟合倾向模型显示处理概率随 X 有微弱变化（可能来自子实验拼接），Test 上朴素组间差 1.035 pp 与 e(X) 加权的 0.836 pp 相差 0.198 pp；Policy Valid 上同样如此（1.034 pp vs 0.804 pp）。因此全报告的效应量统一采用 e(X) 加权口径（第 1 节同时列出朴素组间差以便对照），排序指标 Qini / AUUC 沿用未加权定义并在 3.3 节给出加权版。代价是结论依赖 e(X) 模型设定正确，且 SE 未计入 e(X) 的估计误差；公开数据经过非均匀子抽样 [2]，加权值同样不是原始业务的真实增量。第 6 节旧版用常数 p 的未归一化 HT 估计策略价值，同样受此影响（核对预算下最多高估 0.066 pp），已改为 e(X) 加权 Hájek，并加了一致性与“不高于全部触达”的运行时断言。
+16. **朴素与加权 ITT 差距大，且无法判断哪一个更接近真值**：交叉拟合倾向模型显示处理概率随 X 有微弱变化（可能来自子实验拼接），Test 上朴素组间差 1.035 pp 与 e(X) 加权的 0.836 pp 相差 0.198 pp；Policy Valid 上同样如此（1.034 pp vs 0.804 pp）。因此全报告的效应量统一采用 e(X) 加权口径（第 1 节同时列出朴素组间差以便对照），排序指标 Qini / AUUC 沿用未加权定义并在 3.3 节给出加权版。代价是结论依赖 e(X) 模型设定正确，且 SE 未计入 e(X) 的估计误差；公开数据经过非均匀子抽样 [2]，加权值同样不是原始业务的真实增量。第 6 节旧版用常数 p 的未归一化 HT 估计策略价值，核对预算下比加权估计最多高 0.066 pp，已改为 e(X) 加权 Hájek，并加了一致性与“不高于全部触达”的运行时断言。
 17. **LATE 的外推性**：LATE 只描述依从者；投放决策依据的是 ITT 口径的 CATE。若要优化“曝光后的效果”，需要竞价 / 曝光层面的额外实验。
 
 ## 附录 A. 稳定性（`08_robustness.py --dev` → `artifacts/dev/robustness.json`）
@@ -513,7 +515,7 @@ AUUC 的随机基线 = ATE/2 = 5.174（×1000）。★ 为 Model Valid 上冻结
 
 ![seeds](robustness_seeds.png)
 
-**固定模型与轮次冠军对照**（`seed_model_comparison.csv`）：上面的负值来自“每轮重新选出的冠军”，而冠军多数不是 X-Learner。因此在同一轮、同一批预测上，把固定的 X / T / DR-Learner 也分别与 Response 比较（冻结的人数预算，DR）：
+**固定模型与轮次冠军对照**（`seed_model_comparison.csv`）：上表比较的是“每轮重新选出的冠军”，它在不同轮次是不同的模型，不能当作 X-Learner 的稳定性。因此在同一轮、同一批预测上，把固定的 X / T / DR-Learner 也分别与 Response 比较（冻结的人数预算，DR）：
 
 | 随机性来源 | 模型 | DR 差均值 [最小, 最大]（pp） | 点估计为正的轮数 | 95% 区间跨 0 的轮数 | 平均 ΔQini | 与 Response 名单重合 |
 |---|---|---|---|---|---|---|
@@ -526,20 +528,29 @@ AUUC 的随机基线 = ATE/2 = 5.174（×1000）。★ 为 Model Valid 上冻结
 | 切分种子 | DR-Learner（固定） | -0.060 [-0.129, -0.008] | 0 / 5 | 3 / 5 | -0.0090 | 71.7% |
 | 切分种子 | 轮次冠军（DR-Learner ×4、X-Learner ×1） | -0.043 [-0.105, -0.008] | 0 / 5 | 4 / 5 | -0.0044 | 71.2% |
 
-固定 X-Learner 在两类种子下的平均差同样为负，所以 Dev 的负值不只是“每轮换冠军”造成的；在 1,000,000 行的规模上，它相对 Response 的 Qini 优势也没有出现（平均 ΔQini -0.0092 到 -0.0005），与全量结果的差别更像样本规模问题。多数单轮区间跨 0，各轮又重复使用同一批样本，因此这既不是多次独立失败，也不能推断全量 X-Learner 有害。本项目没有做训练规模的学习曲线。
+逐轮重新选出的冠军在 10 次运行中有 10 次点估计为负，9 次区间跨 0。固定 X-Learner 在 10 次运行中有 1 次点估计为正，10 次区间跨 0，两类种子下的平均差为 -0.045 pp、-0.029 pp。两者是不同的问题，不能互相替代。在 1,000,000 行样本上，固定 X-Learner 相对 Response 的 Qini 优势也没有出现（平均 ΔQini -0.0092 到 -0.0005）。Dev 与全量在训练规模、样本和切分上都不同，本项目没有做训练规模的学习曲线，不能把差异单独归因于训练规模。各轮重复使用同一批原始样本，因此这既不是多次独立失败，也不能推断全量 X-Learner 有害。
 
 ## 9. 复现与产物索引
 
+分三条路径，按手头有什么选择；命令里的编号一律取自产物或命令输出，不手抄。
+
+**1. 核验已有产物**（克隆仓库即可，不需要数据，不训练）
+
 ```bash
 conda env create -f environment.yml && conda activate uplift
-pytest -v
-bash scripts/run_all.sh --full
-python experiments/08_robustness.py --dev   # 稳定性附录
-python experiments/09_policy_gap.py --full   # 附录 B，只读
-python experiments/10_monetary_budget.py --full --config configs/monetary_analysis.yaml   # 附录 C，只读
-python scripts/archive_run.py --full --analysis <analysis_id>   # 对上面两个编号各执行一次
-python scripts/build_report.py --full && python scripts/write_manifest.py --full
+pytest -q
+python scripts/check_artifacts.py --full
 python scripts/archive_run.py --full --verify-only
+SNAP=$(python -c 'import json; print(json.load(open("artifacts/archive/full/LATEST_release.json"))["snapshot_id"])')
+python scripts/archive_run.py --full --verify-snapshot "$SNAP"   # 清单与工作区一致；副本只在生成归档的机器上，用 --verify-copy 核对
+```
+
+**3. 完整训练**（需要 Criteo 与 Hillstrom 原始数据；耗时见下表，结果会得到新的父运行编号）
+
+```bash
+bash scripts/run_all.sh --dev && python experiments/08_robustness.py --dev   # 附录 A
+bash scripts/run_all.sh --full
+bash scripts/run_analyses.sh --full             # 附录 B、C
 ```
 
 | 阶段 | 耗时（秒） | 峰值内存（GB） |
@@ -568,7 +579,8 @@ python scripts/archive_run.py --full --verify-only
 | `run_meta.json`、`manifest.json` | 各阶段耗时、峰值内存、硬件与包版本；运行清单（数据来源、代码、环境、冻结策略与全部产物指纹） |
 | `budget_optimization.json → dual_and_pacing`、`pacing_trials.csv`、`pacing_stress.png` | 最优性证书、MILP 基准、压力测试逐次结果 |
 | `artifacts/dev/robustness.json`、`seed_summary.csv` | 稳定性附录（训练种子 / 切分种子） |
-| `analysis/<analysis_id>/`（`accepted.json` 指明已接受的编号） | 09 决策分歧分解：`policy_gap.csv`、`switch_groups.csv`；10 同货币预算：`monetary_policy.csv`（128 行）、`monetary_pairs.csv`、`cost_diagnostics.csv`、`value_sensitivity.csv`、`monetary_summary.json` |
+| `analysis/accepted/<run_id>/<decision_sha256>.json` | 当前父运行已接受的 09 / 10 编号；不同父运行各有一份，互不混用（`analysis/accepted.json` 是 V2.1 的旧登记，只作兼容入口） |
+| `analysis/<analysis_id>/` | 09 决策分歧分解：`policy_gap.csv`、`switch_groups.csv`；10 同货币预算：`monetary_policy.csv`（128 行）、`monetary_pairs.csv`、`cost_diagnostics.csv`、`value_sensitivity.csv`、`monetary_summary.json` |
 | `archive/<mode>/<run_id>/<snapshot_id>/snapshot.json` | 归档快照清单（相对路径、字节数、SHA256） |
 | `reports/archive/causal_uplift_report_v1.md` | V1 报告（策略冻结前），仅作对照 |
 
