@@ -1231,7 +1231,7 @@ def readme_block(mode: str) -> str:
         L.append(f"- **深度因果网络**：PyTorch DragonNet 与 X-Learner 的 ΔQini = {d['diff_observed']:+.4f}（p = {pval(d['p_value'])}）——" + verdict)
     if Bp in fr[champ]:
         L.append(f"- **预算**：在冻结的 {Bp:.0%} 触达预算下，冠军带来 {intc(fr[champ][Bp]['incremental'])} 次增量访问，Response 基线 {intc(fr['response'][Bp]['incremental'])} 次"
-                 f"（e(X) 加权，相对不投放的增量；与下一条的全体访问率差是两种自归一化估计，有限样本中不严格相等）。")
+                 f"（e(X) 加权，相对不投放的增量；与开头的全体访问率差是两种自归一化估计，有限样本中不严格相等）。")
     DP = B.get("dual_and_pacing")
     if DP:
         st = DP["online_pacing"]["strategies"]
@@ -1241,7 +1241,7 @@ def readme_block(mode: str) -> str:
                  f"{pct(st['odg']['predicted_value'] / st['hindsight']['predicted_value'], 1)}（静态 {pct(st['static']['predicted_value'] / st['hindsight']['predicted_value'], 1)}），"
                  "这是特定仿真场景下的相对表现，理论最优性与真实投放收益需分别验证。")
     ex = exploratory_text(P)
-    L.append("- **探索性扫描与证据边界**：" + (f"{ex}。" if ex else "") + f"以上均为离线估计；{TEST_SEEN_SHORT}")
+    L.append("- **证据边界**：" + (f"{ex}。" if ex else "") + f"以上均为离线估计；{TEST_SEEN_SHORT}")
     acc = accepted_analyses(art)
     if "policy_gap" in acc:
         L.append(gap_bullet(load_json(acc["policy_gap"] / "policy_gap_summary.json")))
