@@ -13,3 +13,8 @@ AGENTS.md
 __pycache__/
 .pytest_cache/
 .DS_Store
+# 归档快照：文件副本只留在本地，提交 snapshot.json 与指针（内容由 git 历史与快照清单共同约束）
+artifacts/**/archive/**/*
+!artifacts/**/archive/**/
+!artifacts/**/archive/**/snapshot.json
+!artifacts/**/archive/**/LATEST_*.json

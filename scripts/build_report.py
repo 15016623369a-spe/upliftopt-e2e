@@ -137,6 +137,8 @@ def build(mode: str) -> str:
         if j["_meta"].get("warning") == SYNTHETIC_MARKER and mode == "full":
             raise SystemExit("产物来自合成数据，禁止生成正式报告")
     tgt, sec = E["primary_target"], E["secondary_target"]
+    # 图片路径相对报告所在目录：正式报告在 reports/，预览在 artifacts/<mode>/ 与图片同级
+    IMGP = "../artifacts/" if mode == "full" else ""
     ev, evs = E[tgt], E[sec]
     champ = ev["champion"]
     models = ev["models"]
@@ -234,7 +236,7 @@ def build(mode: str) -> str:
     w("### 1.2 协变量平衡（SMD 与 KS）\n")
     w(table(["特征", "SMD", "z 值", "KS D", "|SMD|<0.05"],
             [[r["feature"], f"{r['smd']:+.4f}", f"{r['smd_z']:+.1f}", num(r["ks_stat"]), "是" if r["balanced"] else "**否**"] for r in c["balance"]["table"]]))
-    w(f"\n![balance](../artifacts/{'' if mode == 'full' else mode + '/'}rct_balance_smd_ks.png)\n")
+    w(f"\n![balance]({IMGP}rct_balance_smd_ks.png)\n")
     w(f"解读：|SMD| 全部{'低于' if c['balance']['all_balanced'] else '未全部低于'} 0.05 的实质平衡门槛；但样本量巨大（SMD 标准误约 {num(c['balance']['table'][0]['smd_se'])}），"
       f"有 {c['balance']['n_significant_smd_at_0.001']} 个特征的差异统计显著。Criteo 官方说明数据由多个增量实验拼接而成 [1]；"
       "如果各实验的处理比例不同，拼接后特征就会携带少量处理信息——官方没有公布各实验的处理比例，这只是与 1.3 节交叉拟合倾向模型结果一致的一种解释。对应处理：(1) 倾向得分用交叉拟合 LightGBM 估计并裁剪到 "
@@ -254,7 +256,7 @@ def build(mode: str) -> str:
                      f"{pct(e['compliers']['complier_y0'], 2)} → {pct(e['compliers']['complier_y1'], 2)}"])
     w(table(["结果", "ITT，e(X) 加权（95% CI, pp）", "ITT，朴素组间差", "依从率", "LATE，e(X) 加权", "LATE，朴素",
              "朴素 曝光 vs 未曝光", "依从者 Y(0)→Y(1)（朴素）"], rows))
-    w(f"\n![itt](../artifacts/{'' if mode == 'full' else mode + '/'}rct_itt_vs_late.png)\n")
+    w(f"\n![itt]({IMGP}rct_itt_vs_late.png)\n")
     cv = eff[tgt]["compliers"]
     w(f"- **为什么 LATE 远大于 ITT**：ITT 是“被分配到处理组”的平均效应，{pct(1 - late_v['compliance_rate'], 1)} 的处理组用户根本没看到广告（效应为 0），把真实效应稀释了。"
       f"Wald 估计量 = ITT / 依从率，只在“会被曝光的依从者”上求平均，因此放大约 {late_v['late_over_itt']:.0f} 倍。")
@@ -378,9 +380,9 @@ def build(mode: str) -> str:
           "这个陷阱在开发中真实出现过，`tests/test_uplift_metrics.py::test_deciles_and_uplift_at_k_ignore_row_order_within_ties` 专门覆盖。")
     w("")
     pre = '' if mode == 'full' else mode + '/'
-    w(f"![curves](../artifacts/{pre}qini_auuc_curves_test.png)\n")
-    w(f"![deciles](../artifacts/{pre}uplift_deciles_test.png)\n")
-    w(f"![forest](../artifacts/{pre}bootstrap_ci_forest.png)\n")
+    w(f"![curves]({IMGP}qini_auuc_curves_test.png)\n")
+    w(f"![deciles]({IMGP}uplift_deciles_test.png)\n")
+    w(f"![forest]({IMGP}bootstrap_ci_forest.png)\n")
     w("### 3.2 预设的方法论对比（配对 Bootstrap，未做多重校正）\n")
     rows = []
     for k, v in ev["bootstrap"]["planned_comparisons"].items():
@@ -448,8 +450,8 @@ def build(mode: str) -> str:
         rows.append([name, pct(v["share"], 1), pp(v["tau_pred_mean"], 3), f"{pp(v['uplift'], 3)} {ci(v['ci_low'] * 100, v['ci_high'] * 100, lambda x: f'{x:.3f}')}",
                      pct(v["rate_c"], 2), pct(v["rate_t"], 2), "、".join(v["top_features"])])
     w(table(["人群", "占比", "预测 τ̂ 均值", "实测 uplift，e(X) 加权 [95% CI]", "对照组访问率（加权）", "处理组访问率（加权）", "偏离最大的特征"], rows))
-    w(f"\n![seg](../artifacts/{pre}segment_uplift.png)\n")
-    w(f"![heat](../artifacts/{pre}segment_feature_heatmap.png)\n")
+    w(f"\n![seg]({IMGP}segment_uplift.png)\n")
+    w(f"![heat]({IMGP}segment_feature_heatmap.png)\n")
     neg = sg["negative"]
     if neg["n"] > 0:
         neg_sig = neg["ci_high"] < 0
@@ -494,7 +496,7 @@ def build(mode: str) -> str:
             row.append(f"{intc(r['incremental'])} [{intc(r['incremental_ci_low'])}, {intc(r['incremental_ci_high'])}] / {r['roi'] * 100:+.0f}% / {r['icac']:.3f}")
         rows.append(row)
     w(table(["触达比例", "Random：增量 [CI] / ROI / iCAC", "Response：增量 [CI] / ROI / iCAC", f"{LBL[champ]}：增量 [CI] / ROI / iCAC"], rows))
-    w(f"\n![frontier](../artifacts/{pre}budget_frontier_criteo.png)\n")
+    w(f"\n![frontier]({IMGP}budget_frontier_criteo.png)\n")
     bb = B["criteo"]["best_budget_by_net_value"]
     w("净收益最大的触达比例：" + "；".join(f"{LBL[p]} {bb[p]['budget_frac']:.0%}（净收益 {intc(bb[p]['net_value'])}，ROI {bb[p]['roi'] * 100:+.0f}%）" for p in bb) + "。\n")
     ecp = P.get("estimator_check", {}).get("policies", {})
@@ -519,7 +521,7 @@ def build(mode: str) -> str:
           f"C/V 在平衡点 0.5–2 倍以内的 {len(near)} 个组合，精准触达平均每千人多赚 {sum(near) / len(near):.2f}；"
           f"其余 {len(far)} 个组合平均 {sum(far) / len(far):.2f}——成本远低于平衡点时全投已接近最优，远高于时几乎没人值得投，模型的价值集中在平衡点附近。")
     w("")
-    w(f"![vc](../artifacts/{pre}sensitivity_criteo_value_cost.png)\n")
+    w(f"![vc]({IMGP}sensitivity_criteo_value_cost.png)\n")
     H = B["hillstrom_lp"]
     w(f"### 5.2 Hillstrom 多臂线性规划（毛利率 {H['margin']}，邮件成本 {H['arm_costs']}）\n")
     w(f"决策变量 x_(i,a) ∈ [0,1]，目标 max Σ (margin·τ̂_(i,a) − c_a)·x_(i,a)，约束 Σ c_a·x ≤ B、Σ_a x_(i,a) ≤ 1。"
@@ -549,8 +551,8 @@ def build(mode: str) -> str:
     w(f"- **一刀切对照**（每千人）：" + "；".join(f"{k.replace('all_', '全发 ')} {v['ipw_incremental_profit_per_customer'] * 1000:+.1f} ± {1.96 * v['se'] * 1000:.1f}" for k, v in H["blanket_policies"].items()) + "。")
     w(f"- **预测与实测的落差**：LP 的预测目标（模型认为能赚的钱）远高于 IPW 实测值，且 Test 仅 {intc(H['n_test_customers'])} 人、spend 重尾，实测置信区间普遍跨 0。"
       "也就是说，这里能确认的是**优化器正确**（约束满足、LP ≥ 贪心、对偶一致），**不能**确认 LP 分配在 Hillstrom 上的离线收益显著优于贪心或随机——见第 8 节。\n")
-    w(f"![lp](../artifacts/{pre}lp_allocation_hillstrom.png)\n")
-    w(f"![lpsens](../artifacts/{pre}sensitivity_hillstrom_lp.png)\n")
+    w(f"![lp]({IMGP}lp_allocation_hillstrom.png)\n")
+    w(f"![lpsens]({IMGP}sensitivity_hillstrom_lp.png)\n")
 
     DP = B.get("dual_and_pacing")
     if DP:
@@ -604,7 +606,7 @@ def build(mode: str) -> str:
         w(f"\n预测价值之比描述的是这一个仿真日的相对表现；净收益上界针对预测净收益，两者分列。离线增量是 Test 上的估计，有抽样误差，"
           f"在线策略的离线增量偶尔高于事后基准也可能发生。本场景下{lab5[best_online]}的预测价值为基准的 {pct(st5[best_online]['predicted_value'] / hv, 1)}"
           + (f"，静态 λ0 在第 {st5['static']['exhausted_hour']} 时花光预算。" if st5["static"]["exhausted_hour"] is not None else "。") + "\n")
-        w(f"![pacing](../artifacts/{pre}online_pacing_simulation.png)\n")
+        w(f"![pacing]({IMGP}online_pacing_simulation.png)\n")
         SS = DP.get("stress")
         if SS:
             sm = pd_frame(SS["summary"])
@@ -626,7 +628,7 @@ def build(mode: str) -> str:
               + ("；无正收益场景下所有策略都不投放" if none_spent else "") + f"。在线对偶梯度表现最差的场景是 `{worst['scenario']}`（均值 {pct(worst['value_ratio_mean'], 1)}）"
               + ("——它跟踪的是参考日的消耗曲线，高质量流量换到别的时段时，控制器会按旧曲线把预算留给已经变差的时段，说明配速方案依赖历史曲线的代表性。" if "quality" in worst["scenario"] else "。")
               + "\n")
-            w(f"![stress](../artifacts/{pre}pacing_stress.png)\n")
+            w(f"![stress]({IMGP}pacing_stress.png)\n")
 
     # ------------------------------------------------------------ 6. A/B
     w("## 6. 线上灰度 A/B 与 CUPED（`06_online_ab_plan.py` → `ab_plan.json`）\n")
@@ -743,7 +745,7 @@ def build(mode: str) -> str:
           f" vs CUPED {pct(sim['aa_false_positive_cuped'], 2)}（{ci(sim['aa_false_positive_cuped_ci'][0] * 100, sim['aa_false_positive_cuped_ci'][1] * 100, lambda v: f'{v:.2f}')}%）。")
     w(f"\n仿真规模：规划每组 {intc(sc_['planned_n_per_group'])} 人，实际仿真每组 {intc(sc_['simulated_n_per_group'])} 人"
       + ("（受 Test 规模限制，功效数字对应缩小后的样本，不等于规划样本下的功效）" if sc_["capped_by_test_size"] else "") + f"；结果池为 {sc_['outcome_pool']}。\n")
-    w(f"![ab](../artifacts/{pre}ab_sample_size_cuped.png)\n")
+    w(f"![ab]({IMGP}ab_sample_size_cuped.png)\n")
     g = P["gate"]
     w("**灰度方案与门禁（预先声明）**：\n")
     w(f"- 随机化单位：{g['randomization_unit']}；分流：{g['bucketing']}。")
@@ -776,7 +778,7 @@ def build(mode: str) -> str:
           "外推偏差无法从它的 SE 中看出。运行时恒等式：同一策略自比差值 = "
           f"{PE['identities']['self_comparison_delta']}、SE = {PE['identities']['self_comparison_se']}；DR 的全投 − 全不投 = {pp(PE['identities']['dr_all_minus_none'], 4)}，"
           f"与 AIPW 平均效应 {pp(PE['identities']['aipw_ate'], 4)} 一致。\n")
-        w(f"![estimators](../artifacts/{pre}policy_value_estimators.png)\n")
+        w(f"![estimators]({IMGP}policy_value_estimators.png)\n")
         BTr = PE.get("bootstrap")
         if BTr:
             ME = {"linearized": "线性化（主口径）", "recompute": "Bootstrap·重算切点", "fixed": "Bootstrap·固定阈值"}
@@ -964,7 +966,7 @@ def build(mode: str) -> str:
         if "top_overlap_min" in ts:
             w(f"\n只换训练种子时，各模型前 {RB['budget_frac']:.0%} 人群与种子 {RB['seeds'][0]} 的最小期望重合度："
               + "、".join(f"{LBL.get(k, k)} {pct(v, 1)}" for k, v in ts["top_overlap_min"].items()) + "。")
-        w(f"\n![seeds](../artifacts/{RB['_meta']['mode']}/robustness_seeds.png)\n")
+        w(f"\n![seeds]({'../artifacts/' + RB['_meta']['mode'] + '/' if mode == 'full' else ''}robustness_seeds.png)\n")
     w("## 9. 复现与产物索引\n")
     w("```bash\nconda env create -f environment.yml && conda activate uplift\npytest -v\nbash scripts/run_all.sh --full\npython experiments/08_robustness.py --dev   # 稳定性附录\n```\n")
     w(table(["阶段", "耗时（秒）", "峰值内存（GB）"], [[k, f"{v['seconds']:.0f}", f"{v['peak_rss_gb']:.2f}"] for k, v in R["stages"].items()]))
