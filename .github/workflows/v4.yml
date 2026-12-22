@@ -1,0 +1,27 @@
+name: v4-data-free
+
+# V4 独立任务：不依赖真实数据，只跑 V4 无数据测试、烟测全链与篡改反例（scripts/v4_ci.sh）；旧 ci.yml 保留不动。
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  v4-ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash -el {0}
+    env:
+      OMP_WAIT_POLICY: PASSIVE
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: environment.yml
+          cache-environment: true
+      - name: V4 data-free tests, smoke chain and tamper counterexamples
+        run: |
+          unset UPLIFT_DATA_ROOT
+          bash scripts/v4_ci.sh

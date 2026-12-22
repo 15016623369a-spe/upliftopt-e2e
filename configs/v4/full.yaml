@@ -1,0 +1,2 @@
+# full：冻结只接收 pilot 清单；签收后 --evaluate 按冻结配方逐块执行 M1–M4 并完成 M6，再 --through M9。
+mode: full

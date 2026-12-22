@@ -1,0 +1,3 @@
+rule,R,b4_gain_per_1000,rule_gain_per_1000,diff_per_1000,ci_lo,ci_hi,positive_repeats,relative,status
+segment,20,36.6699,30.1824,6.48748,6.34384,6.63112,20,0.214942,解封后补充分析，未预先登记
+uniform,20,36.6699,4.62165,32.0482,31.3303,32.7662,20,6.93436,解封后补充分析，未预先登记

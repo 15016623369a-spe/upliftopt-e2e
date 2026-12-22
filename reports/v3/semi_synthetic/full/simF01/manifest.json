@@ -1,0 +1,24 @@
+{
+  "label": "SEMI_SYNTHETIC",
+  "files": {
+    "access_log.jsonl": "3d21945613f67f005b8a4dedc9192e006985383c750dbd780f07ba4c2a596c89",
+    "action_switch.csv": "20080c37815be2ebb59c87ce42e85139051f83a952b812586b9d9a15a5f80ed8",
+    "action_switch.png": "26aa08dc9a681c4c64f194793aef9769987879491742f98bf7ae84e428916957",
+    "bootstrap.json": "829ef4d41394d1349e0cf9c415b56be17470cf19cf8818659802e974fad840ce",
+    "budget_curve.png": "38bd721403426b26d12800f41b9552a7a03763d74df05d495bfc4a3c3a05c876",
+    "mechanism.csv": "2405b837406d5b7154b21d6fad5e9f0de050de6d2683fd0dc4e7f88b476f2175",
+    "oracle.csv": "75c3308cb23e2dc348a84f46d1e1b392320d0b6efddf9cf89f27b756373d02af",
+    "policy_value.csv": "d4096255ca6c07d3342b9054ef4fb756ef2e3cb805276ed849546a364774ac55",
+    "regret.png": "519560abc3f85a34d760f7cd7ee64e7d7a52f551be5b99c5286cb0332cb0643e",
+    "report.md": "26a87fdc44178b5b012b2b7e30ed9327cdfa8e0523b603d1b726e24520fcbb02"
+  },
+  "whitelist": [
+    ".md",
+    ".png",
+    ".csv",
+    ".json",
+    ".jsonl"
+  ],
+  "whitelist_ok": true,
+  "excluded": "数据、ID、权重与密钥不进入交付"
+}

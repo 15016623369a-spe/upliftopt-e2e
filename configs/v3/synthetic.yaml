@@ -1,0 +1,104 @@
+# UpliftOpt-E2E V3.1 · 微型合成数据（SYNTHETIC_DO_NOT_REPORT），只检查软件行为，不依赖任何真实文件。
+schema: upliftopt-v3.1
+dataset: synthetic
+labels: {data: SYNTHETIC_DO_NOT_REPORT, cost: SIMULATED_COST}
+
+baseline:
+  v2_commit: cbefca2757c31061f9e130c189f7063e17d87f61
+  record: artifacts/v3/baseline.json
+
+data:
+  generator: toy_v31
+  n_features: 6
+  propensity: ["1/3", "1/3", "1/3"]
+
+features: [x0, x1, x2, x3, x4, x5]
+forbidden_columns: [row_id, action, y]
+
+actions:
+  - {id: 0, name: A0, label: reference}
+  - {id: 1, name: A1, label: arm-1}
+  - {id: 2, name: A2, label: arm-2}
+outcomes: {primary: y, secondary: null}
+
+splits:
+  ratios_pct: {train: 60, model_valid: 10, policy_valid: 10, test: 20}
+  salts: {smoke: "v31|split|toy|"}
+  policy_valid: {salt: "v31|cal|", strata: hash}
+
+simulation:
+  seed_root: 310
+  mode_codes: {smoke: 0}
+  streams: {action: 1, outcome: 2}
+  replicate: 0
+  primary_world: T1
+  worlds:
+    T1: {id: 9, effects: linear, propensity: ["1/3", "1/3", "1/3"]}
+
+costs:
+  primary: S0
+  base:
+    S0: [0, 4, 2]
+    EQ: [0, 4, 4]
+    REV: [0, 2, 4]
+  tiered:
+    S1: {base: S0, order: hash, multipliers: ["1/2", "1", "3/2"]}
+  hash_salt: "v31|cost|"
+  proxy: max_nonreference_uplift
+
+budget:
+  q_primary_pct: 30
+  q_sensitivity_pct: [10, 100]
+
+crossfit:
+  n_folds: 3
+  fold_seed: 3102
+  strata: action
+  single_class_smoothing: 0.5            # 单类臂：(正例+0.5)/(n+1)，预登记，不填伪正例
+  lgbm: {num_leaves: 7, learning_rate: 0.1, max_rounds: 30, early_stopping: 5, min_child_samples: 20}
+
+training:
+  pto:
+    lgbm: {num_leaves: 7, learning_rate: 0.1, max_rounds: 30, early_stopping: 5, min_child_samples: 20}
+    heads: [probability, dr_regression]
+  neural:
+    hidden: [16, 8]
+    activation: relu
+    optimizer: adamw
+    learning_rate: 0.001
+    weight_decay: 0.01
+    batch_size: 256
+    pretrain_epochs: 1
+    finetune_epochs: 1
+  p1: {temperature: [1.0], eta: [0.05]}
+  d1:
+    temperature: [0.2]
+    alpha: [1.0]
+    root: {lambda_start: 1.0, max_doublings: 60, max_bisections: 100}
+  calibration: {enabled: false}
+
+selection: {split: select, metric: hard_dr, tie_break: [lower_cost, name], max_configs_per_route: 4}
+
+inference:
+  estimator: dr
+  side_estimators: [dm, ipw]
+  bootstrap_reps: 20
+  alpha: 0.05
+  primary: {contrast: [D1-Implicit, B4], scenario: S0, q_pct: 30, seed: 42, unit: per_1000}
+  secondary_family: [[P1, B4], [D1-Implicit, P1], [D1-Implicit, D1-StopGrad]]
+  multiplicity: holm
+  planning_reps: 5
+  mde_factor: 2.802
+  delta: null
+
+seeds: {primary: 42, stability: [123]}
+methods: [B4-Tree, B4-Neural, P1, D1-StopGrad, D1-Implicit]
+
+matrix:
+  primary: {scenarios: [S0], q_pct: [30], seeds: primary, worlds: [T1]}
+  budget: {scenarios: [S0], q_pct: [10, 100], seeds: primary, worlds: [T1]}
+  price: {scenarios: [EQ, REV, S1], q_pct: [30], seeds: primary, worlds: [T1]}
+
+modes:
+  smoke: {source: synthetic, n_rows: 3000, lgbm_max_rounds: 30, neural_pretrain_epochs: 1, neural_finetune_epochs: 1,
+          bootstrap_reps: 20, planning_reps: 5, layers: [primary, budget, price], seeds: primary}
