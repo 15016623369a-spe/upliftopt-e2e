@@ -1,0 +1,23 @@
+{
+  "label": "RETROSPECTIVE",
+  "files": {
+    "access_log.jsonl": "d7e771584d73deb781c57b6d4210c0522e8f99731cbc22e689de2ae150129ee0",
+    "action_switch.csv": "2da70a5cb5c46fa857d8d05112716d04d862f4751fba96b40f89788e81eca268",
+    "action_switch.png": "96eafe7676a94b7c4b977db8f99d39bf2f779c7f63f99cd26e65b69c163517d0",
+    "bootstrap.json": "f36e574e765d96795275135c9ddbc06e63cc37c31d3449bbf93d2ff96c636af3",
+    "budget_curve.png": "ce1fa68379a8c9b477fc49b6d416a5551e1e1720d5449a6978ec83fbb7c44557",
+    "mechanism.csv": "bf2a92271ed7530084aebb0977d2a94332d4f39a46c02db2f41d2de5faea850e",
+    "paired_diff.png": "9555a1e0bb64fd68534064acce9a21d63737bbad52779492373782fcf5dac51c",
+    "policy_value.csv": "096e5222f0918aeee0ee748767ae9628f3a37849e471f0226f7fbf017e2fe95b",
+    "report.md": "6f382f0b6fc4c51ca136e0c5589636d69e81937bc9fe0677a7533d4772ad1cfe"
+  },
+  "whitelist": [
+    ".md",
+    ".png",
+    ".csv",
+    ".json",
+    ".jsonl"
+  ],
+  "whitelist_ok": true,
+  "excluded": "数据、ID、权重与密钥不进入交付"
+}

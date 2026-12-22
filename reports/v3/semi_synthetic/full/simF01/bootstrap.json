@@ -1,0 +1,4 @@
+{
+  "applicable": false,
+  "reason": "半合成以已知真值评价（oracle.csv）；配对 Bootstrap 只用于 Hillstrom 主场景主种子"
+}

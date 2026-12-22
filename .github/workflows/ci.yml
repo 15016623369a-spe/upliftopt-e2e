@@ -35,3 +35,5 @@ jobs:
         run: bash scripts/run_analyses.sh --smoke
       - name: Artifact and report consistency
         run: python scripts/check_artifacts.py --smoke    # run_id 一致、合成数据标记与报告开头的合成数据声明
+      - name: V3 synthetic M0–M7 (three-arm and five-arm samples, no real data)
+        run: bash scripts/v3_smoke_all.sh

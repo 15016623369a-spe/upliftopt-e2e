@@ -19,3 +19,14 @@ artifacts/**/archive/**/*
 !artifacts/**/archive/**/snapshot.json
 !artifacts/**/archive/**/LATEST_*.json
 artifacts/archive/smoke/
+# V3：运行目录、原始缓存、权重与名单只留本地；baseline.json 提交（不含本机路径）
+artifacts/v3/*
+!artifacts/v3/baseline.json
+data/v3/
+reports/v3/*/smoke/
+*.pt
+# V4：私有运行目录、数据暂存与内部指令备份只留本地
+artifacts/v4/
+data/v4/
+bootstrap/agents_backup/
+reports/v4/smoke/

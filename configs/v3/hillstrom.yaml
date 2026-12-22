@@ -1,0 +1,117 @@
+# UpliftOpt-E2E V3.1 · Hillstrom 真实随机邮件三臂（旧 Test 已用于 V2，结论一律标 RETROSPECTIVE）
+# 训练前冻结：本文件任何改动都会改变配置指纹，续跑会被拒绝，须新建带父 ID 的运行。
+# 数据路径相对数据根（--data-root 或 UPLIFT_DATA_ROOT）；仓库路径相对仓库根。
+schema: upliftopt-v3.1
+dataset: hillstrom
+labels: {data: RETROSPECTIVE, cost: SIMULATED_COST}
+
+baseline:
+  v2_commit: cbefca2757c31061f9e130c189f7063e17d87f61
+  record: artifacts/v3/baseline.json
+
+data:
+  raw_file: raw/Hillstrom.csv
+  raw_sha256: 0e5893329d8b93cefecc571777672028290ab69865718020c78c7284f291aece
+  version: hillstrom:0e5893329d8b
+  expected_rows: 64000
+  arm_counts: [21306, 21307, 21387]
+  design_probs: ["1/3", "1/3", "1/3"]      # 项目随机化设计；训练臂占比只作敏感性
+  v2_split_manifest: artifacts/splits.json  # 只取版本、人数、成员与顺序哈希
+  processed:
+    train: processed/hillstrom_train.parquet
+    model_valid: processed/hillstrom_model_valid.parquet
+    policy_valid: processed/hillstrom_policy_valid.parquet
+    test: processed/hillstrom_test.parquet
+
+# 仅处理前协变量；mens / womens 是历史购买，不是本次动作。保留 loader 的 surburban 原拼写。
+features: [recency, history, history_segment, mens, womens, newbie,
+           zip_code_urban, zip_code_surburban, zip_code_rural,
+           channel_phone, channel_web, channel_multichannel]
+forbidden_columns: [row_id, id, user_id, segment, arm, visit, conversion, spend]
+
+actions:                                    # 沿用 src/data/loader.py 与 configs/config.yaml 的动作顺序
+  - {id: 0, name: A0, label: No E-Mail}
+  - {id: 1, name: A1, label: Mens E-Mail}
+  - {id: 2, name: A2, label: Womens E-Mail}
+outcomes: {primary: visit, secondary: conversion}
+
+splits:
+  sizes: {train: 38399, model_valid: 6401, policy_valid: 6400, test: 12800}
+  strata: arm2_plus_outcome                 # src/data/splitter.py：arm*2+visit
+  seeds: {outer: 42, valid: 2026}
+  policy_valid: {cal: 3200, select: 3200, seed: 3101, strata: action}   # 按动作分层、最大余数法定配额
+
+costs:                                      # 事前设定的整数资源点（SIMULATED_COST），不能按结果倒选
+  primary: S0
+  base:
+    S0: [0, 12, 6]                          # 沿用 V2 相对价格
+    EQ: [0, 12, 12]                         # 等价
+    REV: [0, 6, 12]                         # 反序
+  tiered:
+    S1: {base: S0, order: hash, multipliers: ["1/2", "1", "3/2"]}
+    S2: {base: S0, order: proxy_ascending, multipliers: ["1/2", "1", "3/2"]}
+    S3: {base: S0, order: proxy_descending, multipliers: ["1/2", "1", "3/2"]}
+  hash_salt: "v31|cost|"
+  proxy: max_nonreference_uplift            # M2 公共结果模型的最大非参照增量
+
+budget:                                     # B = floor(q × Bmax)，Bmax = Σ_i max_a C_ia（仅合法动作）
+  q_primary_pct: 30
+  q_sensitivity_pct: [5, 10, 20, 50, 100]
+
+crossfit:
+  n_folds: 5
+  fold_seed: 3102
+  strata: action
+  single_class_smoothing: 0.5            # 单类臂：(正例+0.5)/(n+1)，预登记，不填伪正例
+  lgbm: {num_leaves: 31, learning_rate: 0.05, max_rounds: 300, early_stopping: 30, min_child_samples: 100}
+
+training:
+  pto:
+    lgbm: {num_leaves: 31, learning_rate: 0.05, max_rounds: 300, early_stopping: 30, min_child_samples: 100}
+    heads: [probability, dr_regression]
+  neural:
+    hidden: [64, 32]
+    activation: relu
+    optimizer: adamw
+    learning_rate: 0.001
+    weight_decay: 0.01
+    batch_size: 1024
+    pretrain_epochs: 5
+    finetune_epochs: 15
+  p1: {temperature: [0.5, 1.0], eta: [0.01, 0.05]}
+  d1:
+    temperature: [0.05, 0.2]
+    alpha: [0.1, 1.0]
+    root: {lambda_start: 1.0, max_doublings: 60, max_bisections: 100}
+  calibration: {enabled: false}
+
+selection: {split: select, metric: hard_dr, tie_break: [lower_cost, name], max_configs_per_route: 4}
+
+inference:
+  estimator: dr
+  side_estimators: [dm, ipw]
+  bootstrap_reps: 2000
+  alpha: 0.05
+  primary: {contrast: [D1-Implicit, B4], scenario: S0, q_pct: 30, seed: 42, unit: per_1000}
+  secondary_family: [[P1, B4], [D1-Implicit, P1], [D1-Implicit, D1-StopGrad]]
+  multiplicity: holm
+  planning_reps: 50
+  mde_factor: 2.802
+  delta: null                               # 实用阈值默认未设，不判断商业意义
+
+seeds: {primary: 42, stability: [123, 2026, 3407, 9527]}
+methods: [B4-Tree, B4-Neural, P1, D1-StopGrad, D1-Implicit]
+
+matrix:                                     # 敏感性一次只变一项，不做全笛卡尔积
+  primary: {scenarios: [S0], q_pct: [30], seeds: all}
+  budget: {scenarios: [S0], q_pct: [5, 10, 20, 50, 100], seeds: primary}
+  price: {scenarios: [EQ, REV, S1, S2, S3], q_pct: [30], seeds: primary}
+  secondary_outcome: {scenarios: [S0], q_pct: [30], seeds: primary, outcome: conversion}
+
+modes:
+  smoke: {source: synthetic, n_rows: 6000, lgbm_max_rounds: 30, neural_pretrain_epochs: 1, neural_finetune_epochs: 1,
+          bootstrap_reps: 20, planning_reps: 5, layers: [primary, budget, price, secondary_outcome], seeds: primary}
+  dev: {source: real, n_rows: null, lgbm_max_rounds: 300, neural_pretrain_epochs: 1, neural_finetune_epochs: 2,
+        bootstrap_reps: 200, planning_reps: 50, layers: [primary], seeds: primary}
+  full: {source: real, n_rows: null, lgbm_max_rounds: 300, neural_pretrain_epochs: 5, neural_finetune_epochs: 15,
+         bootstrap_reps: 2000, planning_reps: 50, layers: [primary, budget, price, secondary_outcome], seeds: all}

@@ -1,0 +1,70 @@
+{
+  "reps": 2000,
+  "reps_done": 2000,
+  "failed_rounds": [],
+  "seed": 42,
+  "n": 12800,
+  "budget": 46080,
+  "budget_rule": "每轮重算该轮 Bmax、B 并重解各策略硬名单；保留冻结成本",
+  "resampling": "按行有放回、配对共享抽样行、副本序号区分重复",
+  "conditional_on": "已训练模型、情景成本与抽样假设；种子不能当独立用户",
+  "tie_share": {
+    "B4": 7.8125e-05,
+    "D1-Implicit": 7.8125e-05,
+    "D1-StopGrad": 7.8125e-05,
+    "P1": 7.8125e-05
+  },
+  "lambda_cv": {
+    "B4": 0.004518890084843425,
+    "D1-Implicit": 0.007842937735063293,
+    "D1-StopGrad": 0.005150631495332904,
+    "P1": 0.01624203021917771
+  },
+  "unstable": false,
+  "contrasts": {
+    "D1-Implicit-B4": {
+      "point": -0.06061724915798483,
+      "ci_low": -2.878457815615934,
+      "ci_high": 2.8892755699777304,
+      "se": 1.4735415752026755,
+      "p_value": 0.9660169915042479,
+      "draws_sha256": "815fa1b97c951befc623d7debd5b95cbe07b255f1baed97fdfd4580d02eb7189"
+    },
+    "P1-B4": {
+      "point": 1.2875377483604622,
+      "ci_low": -3.933695667263466,
+      "ci_high": 6.6784323638129175,
+      "se": 2.7601502663384743,
+      "p_value": 0.6331834082958521,
+      "draws_sha256": "084ef277ab89b7ed2b56fb1ee181c74cf7a48aa7e3be3220a23c17eea73e5e21",
+      "p_holm": 1.0
+    },
+    "D1-Implicit-P1": {
+      "point": -1.348154997518447,
+      "ci_low": -6.814567548321775,
+      "ci_high": 4.011496518802311,
+      "se": 2.7382106273579483,
+      "p_value": 0.623688155922039,
+      "draws_sha256": "637a51b3a213375e7e0c34dc1b74c6b3a40125165b8c45a27962d8524d2d2529",
+      "p_holm": 1.0
+    },
+    "D1-Implicit-D1-StopGrad": {
+      "point": 0.29257956898373627,
+      "ci_low": -2.1276936063790126,
+      "ci_high": 3.036227246787852,
+      "se": 1.313735282910314,
+      "p_value": 0.8235882058970515,
+      "draws_sha256": "10f74919241527e490dbf5b4fbda620b18ade79b55acfa769aeb5f7b3a0e5d98",
+      "p_holm": 1.0
+    }
+  },
+  "seconds": 244.6,
+  "applicable": true,
+  "primary": "D1-Implicit-B4",
+  "secondary_family": [
+    "P1-B4",
+    "D1-Implicit-P1",
+    "D1-Implicit-D1-StopGrad"
+  ],
+  "unit": "primary__REAL__S0__q30__s42__y"
+}
