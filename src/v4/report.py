@@ -211,7 +211,10 @@ def slow_budgets(runs: dict[str, Any]) -> str | None:
         s = np.array([x["solve_s"] for x in r["runs"]])
         slow = q[s > 2 * np.median(s)]
         if r["n"] >= 1_000_000 and slow.size:
-            out.append(f"{r['k']} 臂 {r['n']:,} 人：{slow.size}/{q.size} 个预算档（{slow.min()}%–{slow.max()}%）求解要 "
+            spend = np.array([x["spend"] for x in r["runs"]])
+            bind = q[spend < spend.max()]                                # 花费低于“不限预算时的花费”，即预算有约束
+            why = "，正是预算有约束的档" if set(slow.tolist()) == set(bind.tolist()) else ""
+            out.append(f"{r['k']} 臂 {r['n']:,} 人：{slow.size}/{q.size} 个预算档（{slow.min()}%–{slow.max()}%{why}）求解要 "
                        f"{s[s > 2 * np.median(s)].mean():.1f} 秒，其余约 {np.median(s):.1f} 秒")
     return "；".join(out) or None
 

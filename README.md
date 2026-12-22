@@ -60,6 +60,7 @@ B4-Neural 是同结构的神经网络加同一个求解器，已拿到真值最�
 - **评价流程**：开发选候选 → 先导只测方差 → 冻结协议并签收 → 名单全部封存 → 独立进程核对哈希后才读取真值。访问日志是哈希链；签收、名单、权重、分数、成本表或用户 ID 有一项对不上，就在解封前拒绝（[篡改测试](tests/v4/test_m6_tamper.py)）。v4f01 运行时成本表的核对晚于读取真值，哈希全部一致，事后已修正顺序。
 - **硬预算**：1,850 份正式名单零超支，花费用独立的整数运算复核。
 - **本地账本**：SQLite 事务支持预览、承诺、取消和重排。并发抢余额、写入中途崩溃、重复和乱序请求都不会重复扣费或超支。
+- **求解速度**：百万人分配从约 4 秒降到约 0.4 秒，名单与旧求解器逐位相同（[做法与证据](docs/v4/solver_speed.md)）。
 - **负结果完整保留**：[负结果清单](reports/v4/full/v4f01-r1/negative_results.md)。
 
 阅读顺序：[正式报告](reports/v4/full/v4f01-r1/report.md)（修订 r1，只改表述、数字不变；[原版](reports/v4/full/v4f01/report.md)保留）→ [模型卡](reports/v4/full/v4f01-r1/model_card.md) → [协议](docs/v4/protocol.md) → [与 DFCL、Bi-DFCL、多臂 Qini 的差异](docs/v4/related_work.md)。前一版 V3.1 的报告在 [reports/v3/](reports/v3/)。
