@@ -18,7 +18,8 @@ from src.v4.run import REPO_ROOT, RunContext, environment_fingerprint, rel_run
 
 REQUIRED = ("numpy", "pandas", "pyarrow", "scipy", "scikit-learn", "lightgbm", "torch", "PyYAML")
 # 声明的例外：README 只追加 V4 一节；baseline.py 只把 V4 报告目录排除出“V2 冻结产物”（否则 V4 报告入库即被误判为改动）
-V4_INTENTIONAL = (".gitignore", ".github/workflows/ci.yml", "README.md", "src/v3/baseline.py")
+V4_INTENTIONAL = (".gitignore", ".github/workflows/ci.yml", "README.md", "src/v3/baseline.py", "tests/v3/test_m0_baseline.py",
+                  "reports/project2_revision_suggestions.md")             # 后两项：负责人决定移除一份个人笔记
 
 
 def run_m0(ctx: RunContext) -> StageResult:

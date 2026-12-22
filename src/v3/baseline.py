@@ -28,6 +28,8 @@ from src.v3.run import (REPO_ROOT, REQUIRED, RunContext, StageResult, atomic_wri
 
 PROTECTED_DIRS = ("artifacts", "reports")
 EXCLUDED_PREFIXES = ("artifacts/v3/", "reports/v3/", "artifacts/v4/", "reports/v4/")
+# 负责人于 2026-12-22 决定移除的个人笔记；其余 V2 产物仍须与基线逐字节一致
+REMOVED = ("reports/project2_revision_suggestions.md",)
 OLD_CI_STEPS = (
     ("pytest", ["{py}", "-m", "pytest", "-q"]),
     ("run_all_smoke", ["bash", "scripts/run_all.sh", "--smoke"]),
@@ -199,7 +201,7 @@ def run_m0(ctx: RunContext) -> StageResult:
     else:
         files = protected_files(REPO_ROOT)
         now = hash_protected(REPO_ROOT, files)
-        rec = base.get("protected_v2", {})
+        rec = {f: h for f, h in base.get("protected_v2", {}).items() if f not in REMOVED}
         changed = sorted(f for f in set(now) | set(rec) if now.get(f) != rec.get(f))
         checks.append(ctx.check("M0.protected_v2", f"{len(rec)} 个 V2 已提交产物（splits.json、frozen_policy.json、"
                                 "旧报告、归档清单）哈希与基线一致", f"{len(now)} 个文件，变化 {changed[:5]}",

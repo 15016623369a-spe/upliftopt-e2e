@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from src.v3.baseline import hash_protected, parse_pytest_summary, protected_files
+from src.v3.baseline import REMOVED, hash_protected, parse_pytest_summary, protected_files
 
 REPO = Path(__file__).resolve().parents[2]
 BASELINE = REPO / "artifacts" / "v3" / "baseline.json"
@@ -43,4 +43,5 @@ def test_protected_v2_files_unchanged():
     files = protected_files(REPO)
     assert "artifacts/splits.json" in files and "artifacts/frozen_policy.json" in files
     assert not any(f.startswith(("artifacts/v3/", "reports/v3/")) for f in files)
-    assert hash_protected(REPO, files) == b["protected_v2"]
+    assert hash_protected(REPO, files) == {f: h for f, h in b["protected_v2"].items() if f not in REMOVED}
+    assert all(f in b["protected_v2"] and not (REPO / f).exists() for f in REMOVED)
