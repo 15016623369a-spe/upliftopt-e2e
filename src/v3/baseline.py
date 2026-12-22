@@ -27,7 +27,7 @@ from src.v3.run import (REPO_ROOT, REQUIRED, RunContext, StageResult, atomic_wri
                         load_json, rel_run, sha256_file, source_fingerprint, utc_now)
 
 PROTECTED_DIRS = ("artifacts", "reports")
-EXCLUDED_PREFIXES = ("artifacts/v3/", "reports/v3/")
+EXCLUDED_PREFIXES = ("artifacts/v3/", "reports/v3/", "artifacts/v4/", "reports/v4/")
 OLD_CI_STEPS = (
     ("pytest", ["{py}", "-m", "pytest", "-q"]),
     ("run_all_smoke", ["bash", "scripts/run_all.sh", "--smoke"]),
