@@ -14,11 +14,11 @@ from typing import Any
 import numpy as np
 import torch
 
-from src.v3 import allocation as AL
 from src.v3 import costs as K3
 from src.v3 import neural as NN
 from src.v3.errors import AcceptanceError
 from src.v3.implicit import budget_layer, prob_diff
+from src.v4 import fast_allocation as FA
 
 F64 = torch.float64
 
@@ -55,7 +55,7 @@ def decision_train(init: dict[str, Any], X: np.ndarray, A: np.ndarray, Y: np.nda
                 out = budget_layer(s, Cn[it], Mt[it], Bq[q] / d, T, implicit=implicit)
                 S = (out["p"] * gt[it]).sum(1).mean()
                 with torch.no_grad():
-                    r = AL.allocate(s.detach().numpy(), Cint[idx], np.asarray(M)[idx], Bq[q], ids[idx])
+                    r = FA.allocate(s.detach().numpy(), Cint[idx], np.asarray(M)[idx], Bq[q], ids[idx])
                     if r.status != "FEASIBLE":
                         raise AcceptanceError(f"训练批硬名单不可行（q={q}）")
                     H = gt[it][torch.arange(len(idx)), torch.as_tensor(r.actions)].mean()

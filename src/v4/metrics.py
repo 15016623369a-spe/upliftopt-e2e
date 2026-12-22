@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from src.v3 import allocation as AL
+from src.v4 import fast_allocation as FA
 from src.v3.errors import AcceptanceError
 
 _AMBIG = re.compile(r"(minus|diff|_per_1000)", re.I)
@@ -76,7 +77,7 @@ def reach_layers(scores: np.ndarray, C: np.ndarray, mask: np.ndarray, *, B: int,
     rows = np.arange(s.shape[0])
     native = np.where(mask, rel, -np.inf).argmax(1)
     repair = AL.repair_overspend(rel, C, mask, B, row_id, native)
-    final = AL.allocate(rel, C, mask, B, row_id).actions
+    final = FA.allocate(rel, C, mask, B, row_id).actions
 
     def layer(a: np.ndarray) -> dict[str, Any]:
         return paid_arm_usage(a, k) | {"spend": int(C[rows, a].sum())}

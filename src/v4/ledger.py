@@ -2,7 +2,7 @@
 
 纯函数
 - `score(batch, model)`：标准化 + 前馈网络（纯 NumPy，合成候选），返回 N×K 分数；
-- `allocate(scores, costs, mask, budget, ids)`：调用 V4 统一分配器（V3 拉格朗日 + 独立整数复算），返回名单与求解界。
+- `allocate(scores, costs, mask, budget, ids)`：调用 V4 统一分配器（拉格朗日求解 + 独立整数复算），返回名单与求解界。
 
 缓存
 - 分数键 = 模型哈希、预处理哈希、特征内容、行顺序（ID 序列）与动作版本；
@@ -31,7 +31,7 @@ import numpy as np
 from src.v4 import allocator as AL4
 
 SCHEMA = "upliftopt-v4.0/ledger-1"
-SOLVER_VERSION = "v3.allocation.lagrangian+v4.verify_list"
+SOLVER_VERSION = "v4.fast_allocation-1+v4.verify_list"
 INT_LIMIT = 2 ** 53                      # 金额、上限与累计花费的安全整数范围
 
 

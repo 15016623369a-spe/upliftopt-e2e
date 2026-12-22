@@ -1,4 +1,4 @@
-"""V4 统一分配器：调用 `src.v3.allocation.allocate`，加独立整数复算、ID 全覆盖、证书分级与小批精确对账。
+"""V4 统一分配器：调用提速求解器 `src.v4.fast_allocation.allocate`（与 V3 求解器逐位一致），加独立整数复算、ID 全覆盖、证书分级与小批精确对账。
 
 - 原始分数只交一次，不重复扣价格；流式打分可分块，但预算与价格全批共享（这里总是整批求解）；
 - 写名单前以独立整数运算复算动作合法性、费用、ID 全覆盖与唯一；
@@ -13,6 +13,7 @@ import numpy as np
 from src.v3 import allocation as AL
 from src.v3 import costs as K3
 from src.v3.errors import AcceptanceError
+from src.v4 import fast_allocation as FA
 
 TOL = 1e-9
 
@@ -25,21 +26,24 @@ def verify_list(actions: np.ndarray, C: np.ndarray, M: np.ndarray, B: int, row_i
     """独立整数复算：ID 全覆盖且唯一、动作合法、总费用 ≤ B。返回总费用。"""
     a = np.asarray(actions, dtype=np.int64)
     rid, exp = np.asarray(row_id, np.int64), np.asarray(expected_ids, np.int64)
-    if rid.size != np.unique(rid).size or not np.array_equal(np.sort(rid), np.sort(exp)):
+    rising = bool((rid[1:] > rid[:-1]).all())                          # 已严格递增即唯一，不必排序
+    if not (rising or rid.size == np.unique(rid).size) or not (np.array_equal(rid, exp) or np.array_equal(np.sort(rid), np.sort(exp))):
         raise AcceptanceError("名单 ID 未全覆盖或重复")
     if a.shape != rid.shape or (a < 0).any() or (a >= C.shape[1]).any():
         raise AcceptanceError("名单含越界动作")
     rows = np.arange(a.size)
     if not np.asarray(M, bool)[rows, a].all():
         raise AcceptanceError("名单含不合法动作")
-    spend = int(sum(int(C[i, a[i]]) for i in range(a.size)))           # 纯整数逐行累加
+    c = np.asarray(C)[rows, a]                                         # 整数累加；可能溢出 int64 时改用任意精度
+    top = int(c.max()) if c.size else 0
+    spend = int(c.sum()) if top * c.size < 2 ** 63 else sum(c.tolist())
     if spend > int(B):
         raise AcceptanceError(f"名单超支：{spend} > {B}")
     return spend
 
 
 def solve(scores: np.ndarray, C: np.ndarray, M: np.ndarray, B: int, row_id: np.ndarray) -> dict[str, Any]:
-    r = AL.allocate(scores, C, M, int(B), row_id)
+    r = FA.allocate(scores, C, M, int(B), row_id)
     if r.status != "FEASIBLE":
         raise AcceptanceError(f"无可行解：{r.notes}")
     spend = verify_list(r.actions, np.asarray(C), M, B, row_id, row_id)
