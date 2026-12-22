@@ -17,7 +17,7 @@ from src.v4.access import LabelGateV4, UnsealCredential
 from src.v4.run import REPO_ROOT, RunContext, environment_fingerprint, rel_run
 
 REQUIRED = ("numpy", "pandas", "pyarrow", "scipy", "scikit-learn", "lightgbm", "torch", "PyYAML")
-V4_INTENTIONAL = (".gitignore", ".github/workflows/ci.yml")
+V4_INTENTIONAL = (".gitignore", ".github/workflows/ci.yml", "README.md")      # README 只追加 V4 一节
 
 
 def run_m0(ctx: RunContext) -> StageResult:
@@ -92,7 +92,7 @@ def run_m0(ctx: RunContext) -> StageResult:
     if inv is not None:
         changed = sorted(n for n, s in inv["v3_tree"]["files"].items()
                          if n not in V4_INTENTIONAL and (not (REPO_ROOT / n).is_file() or sha256_file(REPO_ROOT / n) != s))
-        checks.append(ctx.check("M0.protected_v3", "V4 树中导入的 V3.1 源码、配置、测试与报告未被 V4 工作改动（声明的忽略规则与 CI 除外）",
+        checks.append(ctx.check("M0.protected_v3", "V4 树中导入的 V3.1 源码、配置、测试与报告未被 V4 工作改动（声明的忽略规则、CI 与 README 除外）",
                                 {"files": len(inv["v3_tree"]["files"]), "changed": changed[:5]}, not changed, t0=t0))
 
     t0 = time.perf_counter()

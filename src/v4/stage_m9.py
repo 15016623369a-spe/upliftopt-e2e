@@ -2,7 +2,7 @@
 
 full：核验 M6 通过、冻结与签收未变；`--bench-id` 指向同源码 bench 运行（M0/M3/M7/M8 通过）并引用其产物；
 在含未提交源码的无数据干净副本运行全部回归（scripts/v4_final_check.sh：pytest、V2 smoke、V3 smoke、v4_ci.sh）；
-两次离线重建核心表逐字节一致（运行时字段单独存放）；生成 report.md / negative_results.md / model_card.md / interview.md / manifest.json；
+两次离线重建核心表逐字节一致（运行时字段单独存放）；生成 report.md / negative_results.md / model_card.md / interview.md / tables / figures / manifest.json；
 扫描交付物不含 ID、逐行名单、权重、密钥与本机路径。smoke：同样生成报告与重建核对，但不递归启动 CI。
 """
 from __future__ import annotations
@@ -30,6 +30,8 @@ FORBIDDEN = (re.compile(r"/Users/|/home/[a-z]|/private/|[A-Za-z]:\\\\"), re.comp
 def scan(files: list[Path]) -> list[str]:
     bad = []
     for f in files:
+        if f.suffix == ".png":                                           # 图只含聚合曲线，不做文本扫描
+            continue
         txt = f.read_text(encoding="utf-8", errors="ignore")
         for rx in FORBIDDEN:
             if rx.search(txt):
@@ -74,13 +76,13 @@ def run_m9(ctx: RunContext) -> StageResult:
     for d in (a, b):
         if d.exists():
             shutil.rmtree(d)
-        RP.build(rd, d, bench_rd=bench_rd, dev_rd=dev_rd, pilot_rd=pilot_rd)
+        RP.build(rd, d, bench_rd=bench_rd, dev_rd=dev_rd, pilot_rd=pilot_rd, home=home)
     da, db = _digest(a), _digest(b)
     checks.append(ctx.check("M9.rebuild", "两次离线重建（只读已存聚合）核心表与报告逐字节一致", {"files": len(da)}, da == db, t0=t1))
     out = rd / "delivery"                                           # 清单只覆盖运行目录内；另拷到 reports/v4/<mode>/<run_id>/
     if out.exists():
         shutil.rmtree(out)
-    files = RP.build(rd, out, bench_rd=bench_rd, dev_rd=dev_rd, pilot_rd=pilot_rd)
+    files = RP.build(rd, out, bench_rd=bench_rd, dev_rd=dev_rd, pilot_rd=pilot_rd, home=home)
     shutil.rmtree(rd / "m9_rebuild")
     paths = [Path(p) for p in files.values()]
     bad = scan(paths)
