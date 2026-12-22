@@ -30,3 +30,5 @@ artifacts/v4/
 data/v4/
 bootstrap/agents_backup/
 reports/v4/smoke/
+# 网约车公开数据：原始文件与中间表只留本地
+data/ridehail/
