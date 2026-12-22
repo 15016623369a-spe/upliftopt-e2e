@@ -33,7 +33,14 @@ def test_headline_numbers_have_a_source():
     assert abs(bv["B4-Neural"][[8, 22, 40]].mean() - r.b4_gain_per_1000) < 1e-3     # 与正式报告同源
     auto = TXT.split("<!-- RESULTS:START -->", 1)[1].split("<!-- RESULTS:END -->", 1)[0]
     assert "Qini 差为 +0.0112（Holm 校正后显著）" in auto and "ΔQini +0.0112" in HEAD
-    assert "区间跨 0" in auto and "区间跨 0" in HEAD                                  # 开头同样写明边界
+    c = pd.read_csv(ROOT / "reports" / "v4" / "real_data" / "coverage.csv").set_index(["quantity", "policy", "frac"])
+    x, y = c.loc[("占全量投放增量的比例", "x_learner", 0.3)], c.loc[("占全量投放增量的比例", "response", 0.3)]
+    assert f"全量投放 {x.value:.0%} 的增量（95% 区间 {x.ci_lo:.0%}–{x.ci_hi:.0%}）" in HEAD and x.status == "冻结预算"
+    assert f"随机触达的 {c.loc[('相当于随机触达的倍数', 'x_learner', 0.3)].value:.1f} 倍" in HEAD
+    ten = [c.loc[("占全量投放增量的比例", m, 0.1)].value for m in ("x_learner", "response")]
+    assert f"拿到全量投放 {ten[0]:.0%} 的增量，按响应率排序只有 {ten[1]:.0%}" in HEAD and "10% 一档是探索性结果" in HEAD
+    d = c.loc[("两者比例之差", "x_learner − response", 0.3)]                          # 30% 档不能归功于增量模型，开头须写明
+    assert d.ci_lo < 0 < d.ci_hi and f"按响应率排序也能拿到约 {y.value:.0%}" in HEAD and "差值的区间跨 0" in HEAD
     assert "1,850 份正式名单零超支" in HEAD and "1850 份名单，超支 0" in (V4 / "v4f01-r1" / "report.md").read_text(encoding="utf-8")
 
 
