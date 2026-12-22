@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from src.ridehail import calendar as C
 from src.ridehail import did as D
 
 
@@ -60,6 +61,31 @@ def test_selection_uses_pre_period_only():
     assert len(a) == len(b) and D.did(b)["b"] < D.did(a)["b"]
 
 
+def test_calendar_matches_the_written_plan():
+    c = C.day_pairs()
+    a, b = c[c.period.str.endswith("1")], c[c.period.str.endswith("0")]
+    assert [str(x) for x in a[a.period == "pre1"].week.unique()] == ["2024-09-02", "2024-09-09", "2024-10-14", "2024-10-21"]
+    assert a[a.period == "pre1"].groupby("week").size().tolist() == [7, 7, 6, 7]
+    assert a[a.period == "post1"].week.nunique() == 7 and a[a.period == "post1"].groupby("week").size().tolist() == [6, 7, 7, 7, 7, 7, 7]
+    assert all((x - y).days == 364 and x.weekday() == y.weekday() for x, y in zip(a.d, b.d))
+    bad = set().union(*C.EVENTS.values())
+    assert not bad & set(c.d) and not c.d.duplicated().any()
+
+
+def test_retry_periods_and_placebo():
+    rw, routes = world(-0.06, 5)
+    m = {"Dec23": "pre0", "Dec24": "pre1", "Feb24": "post0", "Feb25": "post1"}
+    rw = rw.assign(period=rw.period.map(m), week=rw.week.map({1: "w1", 2: "w2", 3: "w3"}))
+    d = D.route_frame(rw, routes, "Uber", D.RETRY, {"pre0": 100, "pre1": 100, "post0": 100})
+    assert abs(D.did(d)["b"] + 0.06) < 0.01 and len(D.weekly_gap(rw, d, "Uber", D.RETRY)) == 6
+    p = D.placebo(rw, d, "Uber", ["w1"], ["w2", "w3"])
+    assert abs(p["pct"]) < 1.0
+    hit = rw.copy()                                                      # 收费前就有冲击：安慰剂必须报警
+    k = (hit.period == "pre1") & (hit.week != "w1") & ((hit.pu < 15) | (hit.dro < 15))
+    hit.loc[k, "trips"] = (hit.loc[k, "trips"] * 1.1).round()
+    assert D.placebo(hit, d, "Uber", ["w1"], ["w2", "w3"])["pct"] > 8
+
+
 def test_verdict_rules():
     g = lambda *v: pd.DataFrame({"phase": "收费前", "gap": v})            # noqa: E731
     q = pd.DataFrame({"pct": [-9.0, -5, -3, -1], "ci": [[-12, -6], [0, 0], [0, 0], [-3, 1]]})
@@ -69,3 +95,6 @@ def test_verdict_rules():
     for args in ((0.85, True, g(1, 2, 3), ok, q), (0.92, True, g(1, 2, 3), {"pct": -5.0, "ci": [-11.0, 1.0]}, q),
                  (0.92, True, g(1, 2, 3), {"pct": -20.0, "ci": [-25.0, -15.0]}, q), (0.92, True, g(1, 2, 3), ok, q.iloc[::-1])):
         assert D.verdict(*args)["code"] == "STOP"
+    v = D.verdict_retry(0.92, True, g(1, 2, 3), ok, q, {"pct": 2.9})
+    assert v["code"] == "GO" and D.verdict_retry(0.92, True, g(1, 2, 3), ok, q, {"pct": -3.1})["code"] == "DROP"
+    assert D.verdict_retry(0.92, True, g(0, 2, 5), ok, q, {"pct": 0.0})["code"] == "DROP"

@@ -7,21 +7,26 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-PRE = ("Dec23", "Feb24", "Dec24")
+FIRST = ("Dec23", "Dec24", "Feb24", "Feb25")                              # 第一次检查：收费前上一年、本年，收费后上一年、本年
+RETRY = ("pre0", "pre1", "post0", "post1")
 
 
-def route_frame(rw: pd.DataFrame, routes: pd.DataFrame, firm: str, min_pre: int = 100) -> pd.DataFrame:
-    """线路 × 时期宽表。只按收费前三个时期筛选；y = 同比变化之差（对数）。"""
+def route_frame(rw: pd.DataFrame, routes: pd.DataFrame, firm: str, names: tuple[str, str, str, str] = FIRST,
+                min_pre: dict[str, float] | float = 100) -> pd.DataFrame:
+    """线路 × 时期宽表。只按政策前三个时期（含收费后窗口的上一年）筛选；y = 同比变化之差（对数）。"""
+    a0, a1, b0, b1 = names
+    pre = [a0, b0, a1]
+    need = pd.Series(min_pre if isinstance(min_pre, dict) else {p: min_pre for p in pre})
     w = rw[rw.firm == firm].pivot_table(index=["pu", "dro"], columns="period", values="trips", aggfunc="sum", fill_value=0)
-    w = w.reindex(columns=[*PRE, "Feb25"], fill_value=0)
-    w = w[(w[list(PRE)] >= min_pre).all(axis=1)].reset_index()
+    w = w.reindex(columns=[*pre, b1], fill_value=0)
+    w = w[(w[pre] >= need[pre]).all(axis=1)].reset_index()
     d = w.merge(routes[["pu", "dro", "grp"]], on=["pu", "dro"], how="left")
     d = d[d.grp.isin(["charged", "free"])].copy()
-    ln = {p: np.log(np.maximum(d[p].to_numpy(float), 0.5)) for p in (*PRE, "Feb25")}
-    d["y"] = (ln["Feb25"] - ln["Feb24"]) - (ln["Dec24"] - ln["Dec23"])
+    ln = {p: np.log(np.maximum(d[p].to_numpy(float), 0.5)) for p in names}
+    d["y"] = (ln[b1] - ln[b0]) - (ln[a1] - ln[a0])
     d["charged"] = (d.grp == "charged").astype(float)
-    d["w"] = d[list(PRE)].mean(axis=1)
-    f = rw[(rw.firm == firm) & (rw.period == "Dec23") & rw.fare_med.notna()]
+    d["w"] = d[pre].mean(axis=1)
+    f = rw[(rw.firm == firm) & (rw.period == a0) & rw.fare_med.notna()]
     f = f.assign(v=f.fare_med * f.trips).groupby(["pu", "dro"])[["v", "trips"]].sum()
     return d.merge((f.v / f.trips).rename("fare").reset_index(), on=["pu", "dro"], how="left")
 
@@ -50,14 +55,14 @@ def did(d: pd.DataFrame, fe: bool = False) -> dict[str, Any]:
     return r | {"charged_routes": int(d.charged.sum()), "trips_share_charged": float(d.w[d.charged == 1].sum() / d.w.sum())}
 
 
-def weekly_gap(rw: pd.DataFrame, d: pd.DataFrame, firm: str) -> pd.DataFrame:
+def weekly_gap(rw: pd.DataFrame, d: pd.DataFrame, firm: str, names: tuple[str, str, str, str] = FIRST) -> pd.DataFrame:
     """每周：收费线路的同比变化减不收费线路的同比变化（百分点，对数）。"""
     x = rw[rw.firm == firm].merge(d[["pu", "dro", "grp"]], on=["pu", "dro"])
     s = np.log(x.groupby(["period", "week", "grp"]).trips.sum().unstack("grp"))
     out = []
-    for new, old, lab in (("Dec24", "Dec23", "收费前"), ("Feb25", "Feb24", "收费后")):
+    for new, old, lab in ((names[1], names[0], "收费前"), (names[3], names[2], "收费后")):
         yoy = s.loc[new] - s.loc[old]
-        out += [{"phase": lab, "week": int(k), "charged_yoy": 100 * v.charged, "free_yoy": 100 * v.free, "gap": 100 * (v.charged - v.free)}
+        out += [{"phase": lab, "week": k if isinstance(k, str) else int(k), "charged_yoy": 100 * v.charged, "free_yoy": 100 * v.free, "gap": 100 * (v.charged - v.free)}
                 for k, v in yoy.iterrows()]
     return pd.DataFrame(out)
 
@@ -78,3 +83,21 @@ def verdict(coverage: float, fields_ok: bool, gaps: pd.DataFrame, main: dict[str
          "4 低价单更敏感": bool(lo.pct < hi.pct and lo.ci[1] < 0)}
     code = "GO" if all(c.values()) else "HOLD" if [k for k, v in c.items() if not v] == ["2 收费前稳定"] else "STOP"
     return {"checks": c, "code": code, "pre_gap_range": float(pre.max() - pre.min())}
+
+
+def placebo(rw: pd.DataFrame, d: pd.DataFrame, firm: str, early: list[str], late: list[str]) -> dict[str, Any]:
+    """收费前的安慰剂：把 late 各周当作“收费后”、early 当作“收费前”，用同一估计方法；真实效应应为零。"""
+    x = rw[(rw.firm == firm) & rw.period.isin(["pre0", "pre1"])]
+    x = x.assign(cell=np.where(x.week.isin(late), "late", np.where(x.week.isin(early), "early", None)))
+    x = x.dropna(subset=["cell"]).assign(cell=lambda v: v.cell + v.period.str[-1])
+    w = x.pivot_table(index=["pu", "dro"], columns="cell", values="trips", aggfunc="sum", fill_value=0)
+    m = d[["pu", "dro", "charged", "w"]].merge(w.reset_index(), on=["pu", "dro"], how="left").fillna(0.0)
+    ln = lambda c: np.log(np.maximum(m[c].to_numpy(float), 0.5))          # noqa: E731
+    return wls((ln("late1") - ln("late0")) - (ln("early1") - ln("early0")), m.charged, m.w, m.pu)
+
+
+def verdict_retry(coverage: float, fields_ok: bool, gaps: pd.DataFrame, main: dict[str, Any], quart: pd.DataFrame, plc: dict[str, Any]) -> dict[str, Any]:
+    """最后一次重试：五条须全部满足，否则放弃。"""
+    v = verdict(coverage, fields_ok, gaps, main, quart)
+    c = v["checks"] | {"5 安慰剂": bool(abs(plc["pct"]) <= 3.0)}
+    return {"checks": c, "code": "GO" if all(c.values()) else "DROP", "pre_gap_range": v["pre_gap_range"]}
