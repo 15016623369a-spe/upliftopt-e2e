@@ -3,6 +3,7 @@
 python experiments/v41_fidelity_dev.py --out DIR --stage tune|verify --blocks 0,1 [--reps 0,1]    # 逐单元计算，可分进程、可续跑
 python experiments/v41_fidelity_dev.py --out DIR --pick                                          # 调参块选 α（只写一次）
 python experiments/v41_fidelity_dev.py --out DIR --judge                                         # 验证块按停止线判定
+python experiments/v41_fidelity_dev.py --out DIR --report REPORT_DIR                             # 只由已存结果生成报告
 
 结果重新仿真（种子根 411），不读取 V4 的封存目录。标签 SEMI_SYNTHETIC_EXPLORATION，不得当作正式结论。
 """
@@ -170,6 +171,64 @@ def judge(out: Path) -> dict[str, Any]:
     return res
 
 
+LABEL = {"B4-Neural": "B4-Neural（只做预测）", "D1-30-Stop": "D1-30-Stop（V4 锁定配置，未调）", "T0.2": "固定温度 0.2", "T0.05": "固定温度 0.05",
+         "T0.01": "固定温度 0.01", "FC95": "**保真 95%（新做法）**"}
+WNAME = {"G1": "G1 主场景", "G2": "G2 非线性", "G3": "G3 弱支持"}
+CODE = {"GO": "建议正式实验", "DECISION_ONLY": "决策训练有用，自动定温度没有额外价值", "STOP": "停止"}
+
+
+def report(out: Path, rep: Path) -> None:
+    """只读已存单元与判定，确定性输出；全部数字由数据算出。"""
+    sel, v = json.loads((out / "selected.json").read_text()), json.loads((out / "verdict.json").read_text())
+    tu, ve = collect(out, "tune"), collect(out, "verify")
+    rep.mkdir(parents=True, exist_ok=True)
+    cols = ["block", "rep", "world", "method", "alpha", "v", "b4", "opt", "a0", "gain", "closed", "temps"]
+    pd.concat([tu.assign(stage="tune"), ve.assign(stage="verify")])[["stage", *cols]].sort_values(
+        ["stage", "block", "rep", "world", "method", "alpha"]).to_csv(rep / "units.csv", index=False, float_format="%.8g")
+    for f in ("selected.json", "verdict.json"):
+        (rep / f).write_text((out / f).read_text())
+    ci = lambda r, n=2: f"{r['mean']:+.{n}f} [{r['ci'][0]:+.{n}f}, {r['ci'][1]:+.{n}f}]"
+    order = ["FC95", "T0.05", "T0.2", "T0.01", "D1-30-Stop"]
+
+    def table(df: pd.DataFrame) -> list[str]:
+        L = ["| 方法 | " + " | ".join(WNAME[w] for w in WORLDS) + " |", "|---|" + "---|" * len(WORLDS)]
+        for m in order:
+            c = []
+            for w in WORLDS:
+                x = df[(df.method == m) & (df.world == w)]
+                c.append(f"{ci(paired(x.gain.to_numpy()))}，{int((x.gain > 0).sum())}/{len(x)} 为正")
+            L.append(f"| {LABEL[m]} | " + " | ".join(c) + " |")
+        return L
+
+    b = ve[ve.method == "B4-Neural"]
+    gap, inc = (b.opt - b.v).groupby(b.world).mean(), (b.v - b.a0).groupby(b.world).mean()
+    chosen = tu[[(m in ("B4-Neural", "D1-30-Stop")) or (m in sel["alpha"] and abs(a - sel["alpha"][m]) < 1e-9) for m, a in zip(tu.method, tu.alpha)]]
+    both = pd.concat([chosen, ve])
+    d1 = both[(both.method == "D1-30-Stop") & (both.world == "G3")].gain
+    ve_, l1, l2 = v["verdict"], v["line1"], v["line2"]
+    mark = lambda ok: "通过" if ok else "**未通过**"
+    al = sorted({round(a, 3) for a in sel["alpha"].values()})
+    L = ["# 按保真度定温度：小规模开发结果", "",
+         "> 数据：Criteo 特征的五臂半合成，已用过的块 0–6，全新仿真（SEMI_SYNTHETIC_EXPLORATION）· 成本 SIMULATED_COST。**这是开发结果，不是正式结论。**", "",
+         f"**判定：{CODE[ve_['code']]}。** 规则在跑数据之前写定（[方案](../../../../docs/v41/fidelity_dev_plan.md)），没有改动。", "", "## 停止线", "",
+         "| 停止线 | 结果 | 判定 |", "|---|---|---|",
+         f"| 1. 保真 95% 对 B4：G2、G3 平均缩小剩余差距 ≥ 10%，区间下界 > 0，至少 3 块为正 | 缩小 {l1['mean']:.0%} [{l1['ci'][0]:.0%}, {l1['ci'][1]:.0%}]，{v['positive_blocks']}/4 块为正 | {mark(ve_['line1'])} |",
+         f"| 2. 保真 95% 对最好的固定温度（{LABEL[sel['best_fixed']]}）：区间下界 > 0 | {100 * l2['mean']:+.1f} 个百分点 [{100 * l2['ci'][0]:+.1f}, {100 * l2['ci'][1]:+.1f}] | {mark(ve_['line2'])} |",
+         f"| 3. G1 上不比 B4 差 0.05/千人以上 | {v['g1_gain']:+.3f}/千人 | {mark(ve_['line3'])} |", "", "## 验证块：相对 B4-Neural 的差值", "",
+         f"每千人期望事件，12% 与 35% 两档平均，95% 配对 t 区间。每个方法族的 α 只在调参块上选过一次（都选中 {'、'.join(map(str, al))}，是网格下界）。", "",
+         *table(ve), "", "背景：B4-Neural 相对不发的增量与它离真值最优的差距，" + "；".join(
+             f"{WNAME[w]} {inc[w]:.1f} 与 {gap[w]:.1f}" for w in WORLDS) + "（每千人）。", "",
+         "## 两批块合并（18 个单元，探索性）", "", *table(both), "", "## 怎么理解", "",
+         "- **自动定温度没有价值。** 它没有胜过手工固定的 0.05，在主场景里平均还比 B4 差。",
+         "- **“松弛策略越接近名单越好”这个假设不成立。** 最忠实的固定温度 0.01 在主场景里明显变差。可能的原因是：温度低了偏差小，但训练信号只来自少数临界用户，噪声更大；这一点没有单独验证。",
+         "- **决策训练有没有用，取决于场景。** 主场景里预测已接近最优，改善很小；弱支持场景里有的动作样本很少，改善明显。",
+         f"- **D1-30-Stop 在弱支持场景里不稳定**：{len(d1)} 个单元里 {int((d1 < 0).sum())} 个变差，最差 {d1.min():+.1f}/千人。", "", "## 局限", "",
+         "- 同一块的多次仿真共用同一批人，单元并非完全独立，区间偏窄。",
+         "- 选 α 和判定用了仿真真值，所以这 7 块不能再支持任何确认性结论。",
+         "- **改善的来源还没有分清。** 决策损失用了双重稳健（DR）信号，B4-Neural 没有用。弱支持场景里的改善可能来自这个信号，而不是“决策导向”。要分清，需要一个同样使用 DR 信号、但只做预测的神经网络对照。", ""]
+    (rep / "report.md").write_text("\n".join(L), encoding="utf-8")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
@@ -179,10 +238,14 @@ def main() -> int:
     ap.add_argument("--worlds", default=",".join(WORLDS))
     ap.add_argument("--pick", action="store_true")
     ap.add_argument("--judge", action="store_true")
+    ap.add_argument("--report")
     ns = ap.parse_args()
     import torch
     torch.set_num_threads(int(os.environ.get("OMP_NUM_THREADS", "2")))
     out = Path(ns.out)
+    if ns.report:
+        report(out, Path(ns.report))
+        return 0
     if ns.pick or ns.judge:
         print(json.dumps(pick(out) if ns.pick else judge(out), ensure_ascii=False, indent=1))
         return 0
