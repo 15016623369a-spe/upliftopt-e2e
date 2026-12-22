@@ -3,7 +3,7 @@
 基于 **Criteo Uplift v2.1**（1,398 万行广告 RCT，处理组 85% / 对照组 15%）与 **Hillstrom**（6.4 万行三臂邮件 RCT），
 从随机化审计一路做到线上灰度方案：RCT 审计与 IV-LATE → 防穿越守卫 → 树模型元学习器 + 因果森林 + PyTorch DragonNet →
 手写 Qini / AUUC 与配对 Bootstrap → 人群画像 → 线性规划、百万级拉格朗日对偶与 24 时段在线 Pacing → CUPAC 降方差的 A/B 设计。
-完整复盘见 [reports/causal_uplift_report.md](reports/causal_uplift_report.md)。
+完整复盘见 [reports/causal_uplift_report.md](reports/causal_uplift_report.md)。最新的 V4（多动作、动态预算）见[下方](#v4预算会变时给每人确定一个动作)。
 
 ```mermaid
 flowchart LR
@@ -37,6 +37,40 @@ flowchart LR
 ![24 时段在线 Pacing](artifacts/online_pacing_simulation.png)
 
 <!-- RESULTS:END -->
+
+## V4：预算会变时，给每人确定一个动作
+
+上面的主线回答“该触达谁”。V4 回答下一个问题：有多个互斥动作，预算和价格会变，发出去不能收回，怎样用同一个模型给出总花费不超预算的逐人名单。
+
+**结论：新方法没有胜过强基线。** 数据是 Criteo 特征的五臂半合成，成本是模拟值，不能推断真实利润。
+
+| 比较（每千人期望事件，20 个独立重复，8% / 22% / 40% 三档平均） | 差值 | 95% 区间 | 判定 |
+|---|---|---|---|
+| **主比较**：MB-Gap − B4-Neural | -0.0121 | [-0.0334, +0.0093] | 证据不足 |
+| MB − D1-30 | -0.1415 | [-0.2174, -0.0656] | 显著为负；两者的 α 不同，不能归因于多预算训练 |
+| MB-Gap − MB | -0.0103 | [-0.0223, +0.0017] | 证据不足；一致性项几乎没有触发，机制没有真正被检验 |
+| MB-Gap − 只用一个付费动作 | +17.9983 | [+17.8732, +18.1234] | 支持；对照在较高档位花不完预算 |
+
+B4-Neural 是同结构的神经网络加同一个求解器，已拿到真值最优增量的约 96%–98%，剩下的空间很小。
+
+![各预算档相对不发的增量](reports/v4/full/v4f01-r1/figures/budget_value.png)
+
+**值得看的是工程部分：**
+
+- **评价流程**：开发选候选 → 先导只测方差 → 冻结协议并签收 → 名单全部封存 → 独立进程核对哈希后才读取真值。访问日志是哈希链；签收、名单、权重、分数、成本表或用户 ID 有一项对不上，就在解封前拒绝（[篡改测试](tests/v4/test_m6_tamper.py)）。v4f01 运行时成本表的核对晚于读取真值，哈希全部一致，事后已修正顺序。
+- **硬预算**：1,850 份正式名单零超支，花费用独立的整数运算复核。
+- **本地账本**：SQLite 事务支持预览、承诺、取消和重排。并发抢余额、写入中途崩溃、重复和乱序请求都不会重复扣费或超支。
+- **负结果完整保留**：[负结果清单](reports/v4/full/v4f01-r1/negative_results.md)。
+
+阅读顺序：[正式报告](reports/v4/full/v4f01-r1/report.md)（修订 r1，只改表述、数字不变；[原版](reports/v4/full/v4f01/report.md)保留）→ [模型卡](reports/v4/full/v4f01-r1/model_card.md) → [协议](docs/v4/protocol.md) → [与 DFCL、Bi-DFCL、多臂 Qini 的差异](docs/v4/related_work.md)。前一版 V3.1 的报告在 [reports/v3/](reports/v3/)。
+
+```bash
+bash scripts/v4_ci.sh                                                  # 不需要数据：V4 测试、烟测全链、篡改反例
+python scripts/run_v4.py --mode smoke --run-id s01 --through M9        # 只跑烟测全链（纯合成，数字不得引用）
+python scripts/run_v4.py --mode full --run-id v4f01 --plan             # 查看正式运行的步骤，不执行
+```
+
+正式运行的目录（权重、逐人名单、访问日志）只留在本地，仓库里只有源码、协议和汇总报告。完整重跑命令见报告第 11 节，正式评价必须先由负责人签收。
 
 ## 快速开始
 

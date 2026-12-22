@@ -1,0 +1,2 @@
+contrast,q,R,mean_per_1000,sd,ci_lo,ci_hi,p,resample_lo,resample_hi,conclusion,dr_mean,extrap_q65_mean,extrap_q65_ci_lo,extrap_q65_ci_hi,worst_q_diff_min
+MB-Gap − B4-Neural,8/22/40,20,-0.01206537345,0.04568258675,-0.03344548218,0.009314735269,0.2521175951,-0.03223230964,0.006689479115,证据不足,0.03841865626,0.002168095302,-0.03642864366,0.04076483427,-0.2735710295

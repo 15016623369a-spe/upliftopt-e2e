@@ -1,0 +1,15 @@
+scenario,pass
+budget_switch_30_10_40,True
+price_flip,True
+cache_invalidation,True
+eligibility_change,True
+duplicate_request,True
+concurrency_10_7_7,True
+out_of_order,True
+timeout_fallback,True
+crash_recovery,True
+cap_100_72_80_60,True
+hard_violations,True
+zero_reach,True
+cancel,True
+global_audit,True
