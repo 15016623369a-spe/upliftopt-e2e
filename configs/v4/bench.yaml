@@ -1,0 +1,5 @@
+# bench：纯合成，只执行 M0、M3、M7、M8（性能与本地事务），禁用用户分区。
+mode: bench
+data: {source: synthetic}
+training:
+  neural: {pretrain_epochs: 1, finetune_epochs: 1}

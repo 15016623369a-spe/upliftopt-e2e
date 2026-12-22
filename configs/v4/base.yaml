@@ -1,0 +1,109 @@
+# UpliftOpt V4.0 基础配置（预登记）。模式文件只能覆盖本文件已有的键，类型必须一致，列表整体替换。
+# 训练前冻结：任何改动都会改变配置指纹与源码指纹，续跑被拒绝，须新建带父 ID 的运行。
+schema: upliftopt-v4.0
+mode: base
+
+labels: {semi: SEMI_SYNTHETIC, hillstrom: RETROSPECTIVE, synthetic: SYNTHETIC_DO_NOT_REPORT, cost: SIMULATED_COST}
+
+v3:
+  configs: {hillstrom: configs/v3/hillstrom.yaml, semi_synthetic: configs/v3/semi_synthetic.yaml}
+  baseline: artifacts/v3/baseline.json
+  inventory: bootstrap/source_inventory.json
+  regression: bootstrap/m0_regression.json
+  history_runs: [hillstrom/full/hsF01, semi_synthetic/full/simF01]
+
+data:
+  source: real                                # smoke / bench 覆盖为 synthetic
+  semi:
+    source_file: processed/criteo_train.parquet
+    columns: [row_id, f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11]
+    pool_rows: 8387755
+    v3_pool_salt: "v31|pool|"
+    v3_used_head: 1100000                     # V3 dev（10 万）+ full（100 万）已用
+    pool_salt: "v4|pool|"
+    block_size: 100000
+    blocks: {dev: [0], pilot: [1, 2, 3, 4, 5, 6], full_first: 7, full_max: 60}
+    split_salt: "v4/split/{block}/"
+    split_pct: {train: 60, model_valid: 10, cal: 5, select: 5, eval: 20}
+    z_clip: 3
+  hillstrom:
+    partitions: {train: 38399, model_valid: 6401, policy_valid: 6400}
+    cal_select: {cal: 3200, select: 3200, seed: 3101}
+  synthetic: {n_rows: 6000, arms: [3, 5]}
+
+simulation:
+  seed_root: 410
+  mode_codes: {smoke: 0, dev: 1, pilot: 2, full: 3, bench: 4}
+  streams: {action: 1, outcome: 2}
+  primary_world: G1
+  worlds:
+    G0: {id: 0, effects: zero, propensity: ["1/5", "1/5", "1/5", "1/5", "1/5"]}
+    G1: {id: 1, effects: linear, propensity: ["1/5", "1/5", "1/5", "1/5", "1/5"]}
+    G2: {id: 2, effects: nonlinear, propensity: ["1/5", "1/5", "1/5", "1/5", "1/5"]}
+    G3: {id: 3, effects: linear, propensity: ["3/5", "1/5", "3/25", "3/50", "1/50"]}
+    Gneg: {id: 4, effects: negative, propensity: ["1/5", "1/5", "1/5", "1/5", "1/5"]}
+
+costs:
+  primary: S0
+  three_arm: {S0: [0, 12, 6], EQ: [0, 12, 12], REV: [0, 6, 12]}
+  five_arm: {S0: [0, 10, 20, 30, 40], EQ: [0, 40, 40, 40, 40], REV: [0, 40, 30, 20, 10]}
+  tiered: {S1: hash, S2: proxy_ascending, S3: proxy_descending}
+  multipliers: ["1/2", "1", "3/2"]
+  hash_salt: "v31|cost|"
+
+budgets:
+  train_q: [5, 15, 30, 50]
+  valid_q: [12, 35]
+  formal_q: [8, 22, 40]
+  extrapolation_q: [65]
+  boundary_q: [0, 100]
+  fixed_train_q: 30
+
+crossfit: {n_folds: 5, seed: 3102, single_class_smoothing: 0.5}
+
+training:
+  neural: {hidden: [64, 32], activation: relu, optimizer: adamw, learning_rate: 0.001, weight_decay: 0.01,
+           pretrain_epochs: 5, finetune_epochs: 15, batch_three_arm: 1024, batch_five_arm: 4096}
+  lgbm_max_rounds: 300
+
+search:
+  max_configs: 4
+  p1: {T: [0.5, 1.0], eta: [0.01, 0.05]}
+  d1: {T: [0.05, 0.2], alpha: [0.1, 1.0]}
+  mb: {T: [0.05, 0.2], alpha: [0.1, 1.0]}
+  mb_gap: {beta: [0.25, 1.0, 4.0, 16.0], epsilon: 0.0}
+
+selection: {split: select, q: [12, 35], metric: hard_dr_mean, tie_break: [lower_mean_spend, name], seed: 42}
+
+pilot: {n_blocks: 6, eval_q: [12, 35], delta_examples: [0.05, 0.1, 0.2], r_min: 20, r_max: 60, mde_factor: 2.802}
+
+inference:
+  primary: {contrast: [MB-Gap, B4-Neural], world: G1, scenario: S0, q: [8, 22, 40]}
+  secondary: [[MB-Gap, MB], [MB, D1-30], [MB, MB-Stop], [MB-Gap, MB-Gap-single]]
+  multiplicity: holm
+  alpha: 0.05
+  resample_reps: 10000
+  resample_seed: 4107
+
+diagnostics:
+  seeds: [123, 2026, 3407, 9527]
+  first_blocks: 3
+  scenarios: [EQ, REV, S1, S2, S3]
+  worlds: [G0, G2, G3, Gneg]
+  methods_min: [A0, B4-Neural, P1-30, MB, MB-Gap]
+  engineering_single_q: [5, 15, 30, 50]
+
+seeds: {primary: 42}
+methods: [A0, uniform, segment, B4-Tree, B4-Neural, P1-30, D1-30, D1-30-Stop, MB, MB-Stop, MB-Gap,
+          B4-Neural-single, MB-Gap-single]
+oracle: {small_batches: 20, batch_rows: 40}
+bench: {sizes: [10000, 100000, 1000000], arms: [3, 5], cold_runs: 5, warm_warmup: 3, warm_runs: 30, seed: 42}
+runtime: {threads: 4, device: cpu, deterministic: true}
+
+# 各模式允许的阶段（--through / --evaluate 只能在此范围内推进）
+stages:
+  smoke: [M0, M1, M2, M3, M4, M5, M6, M7, M8, M9]
+  dev: [M0, M1, M2, M3, M4, M5]
+  pilot: [M0, M1, M2, M3, M4, M5]
+  full: [M0, M6, M9]
+  bench: [M0, M3, M7, M8]

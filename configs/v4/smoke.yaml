@@ -1,0 +1,10 @@
+# smoke：纯合成三臂与五臂各 6,000 行、微型重复、内部模拟签收走全链；拒绝真实路径。
+mode: smoke
+data: {source: synthetic}
+training:
+  neural: {pretrain_epochs: 1, finetune_epochs: 1}
+  lgbm_max_rounds: 30
+pilot: {n_blocks: 2, r_min: 2, r_max: 3}
+inference: {resample_reps: 200}
+diagnostics: {first_blocks: 1, seeds: [123]}
+bench: {sizes: [2000], cold_runs: 1, warm_warmup: 1, warm_runs: 3}

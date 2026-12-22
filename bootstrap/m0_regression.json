@@ -1,0 +1,20 @@
+{
+  "status": "PASS",
+  "time_utc": "2026-12-21T14:57:20+00:00",
+  "base_commit": "cbefca2757c31061f9e130c189f7063e17d87f61",
+  "includes_uncommitted": true,
+  "real_data_dirs": "禁用（干净副本无 data/，UPLIFT_DATA_ROOT 未设）",
+  "exit_codes": {
+    "pytest_all": 0,
+    "v2_run_all_smoke": 0,
+    "v2_run_analyses_smoke": 0,
+    "v2_check_artifacts_smoke": 0,
+    "v3_smoke_m0_m7": 0
+  },
+  "pytest": {
+    "summary": "429 passed in 207.30s (0:03:27)",
+    "passed": 429
+  },
+  "scope": "V4 M0.4：在 V4 树（导入 V3.1 后、写 V4 代码前）的无数据干净副本跑既有 V2/V3 回归；429 项为 V3 历史参考",
+  "script": "scripts/v3_final_check.sh"
+}
