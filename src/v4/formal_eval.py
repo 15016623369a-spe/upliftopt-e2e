@@ -1,6 +1,7 @@
 """正式解封（独立进程）：`python -m src.v4.formal_eval --run-dir <运行目录>`
 
-先核验：父进程持有运行锁；冻结文件、签收文件（绑定 run_id / 协议哈希 / 冻结哈希 / 负责人答复）、名单、分数、权重、软分配与成本表哈希；
+先核验（verify_before_unseal，早于任何标签读取）：父进程持有运行锁；冻结文件、签收文件（绑定 run_id / 协议哈希 / 冻结哈希 /
+负责人答复）、名单、分数、权重、软分配、公共预测与成本表哈希，以及三者 ID 序列一致；
 全部通过才构造解封凭据，按块接入正式 Eval 的 A、Y 与 μ*（按 ID 严格一对一 join）。只写汇总表，不回传标签或真值。
 V = 1000 × meanᵢ μ*ᵢ,hᵢ；主差 d_r = mean_q(V_MB-Gap − V_B4-Neural)，q ∈ {8, 22, 40}；配对 t 区间；10,000 次整行重抽（seed 4107）只作敏感性；
 次要族四项双侧配对 t + Holm；真值分配下界 L、上界 U 与策略 W 的遗憾界；20 个 40 人小批 MILP 精确遗憾；动作切换分解。
@@ -117,27 +118,62 @@ def main() -> int:
         return e.exit_code
 
 
-def evaluate(rd: Path) -> None:
-    t0 = time.perf_counter()
+def cost_rel(cfg: Any, ds: str, b: int, sc: str, w: str) -> str:
+    """成本表在 costs/ 下的相对键；代理情景（S2 / S3）按世界分表。"""
+    proxy = cfg.raw["costs"]["tiered"].get(sc, "").startswith("proxy")
+    return f"{ds}/b{b}/{sc}/{w}/eval" if proxy else f"{ds}/b{b}/{sc}/eval"
+
+
+def verify_before_unseal(rd: Path) -> dict[str, Any]:
+    """读取任何 Eval 标签或真值之前的全部核验；任一项失败即抛 AcceptanceError，不构造解封凭据。
+
+    覆盖：签收与冻结、协议与候选锁、单元表、名单、权重、分数、软分配、公共预测、成本表的哈希，
+    以及名单、成本表、公共预测三者的 ID 序列逐块一致且唯一。
+    """
     run = load_json(rd / "run.json")
     cfg = _cfg(rd)
     lm = load_json(rd / "formal" / "lists_manifest.json")
     fz = rd / lm["freeze_dir"]
-    home = rd.parents[3]
-    ver = PR.verify_signoff(fz, Path(lm["approval"]), run["run_id"], home=home, allow_simulated=run["mode"] == "smoke")
-    vchk: dict[str, bool] = {"signoff_and_freeze": True}
-    vchk["signoff_matches_lists_manifest"] = ver["signoff_sha256"] == lm["approval_sha256"] and \
-        ver["freeze"]["protocol_sha256"] == lm["protocol_sha256"] and ver["freeze"]["frozen_sha256"] == lm["frozen_sha256"]
-    vchk["cells_hash"] = sha256_file(rd / lm["cells_file"]) == lm["cells_sha256"]
-    vchk["lists_hash"] = all(sha256_file(rd / v["path"]) == v["sha256"] for v in lm["lists"].values())
-    vchk["models_hash"] = all(sha256_file(rd / v["path"]) == v["sha256"] for v in lm["models"].values())
-    vchk["scores_hash"] = all(sha256_file(rd / v["path"]) == v["sha256"] for v in lm["scores"].values() if "path" in v)
-    vchk["soft_hash"] = all(sha256_file(rd / v["path"]) == v["sha256"] for v in lm["soft"].values())
-    cman = load_json(rd / lm["costs_manifest"])["entries"]
+    ver = PR.verify_signoff(fz, Path(lm["approval"]), run["run_id"], home=rd.parents[3], allow_simulated=run["mode"] == "smoke")
+
+    def hashed(entries: dict[str, Any]) -> bool:
+        return bool(entries) and all((rd / v["path"]).is_file() and sha256_file(rd / v["path"]) == v["sha256"] for v in entries.values())
+
     P = yaml.safe_load((fz / "protocol.yaml").read_text(encoding="utf-8"))
-    vchk["protocol_lock"] = P["lock_sha256"] == lm["lock_sha256"]
-    if not all(vchk.values()):
-        raise AcceptanceError(f"解封前核验失败：{[k for k, v in vchk.items() if not v]}，拒绝解封")
+    chk: dict[str, bool] = {"signoff_and_freeze": True}
+    chk["signoff_matches_lists_manifest"] = ver["signoff_sha256"] == lm["approval_sha256"] and \
+        ver["freeze"]["protocol_sha256"] == lm["protocol_sha256"] and ver["freeze"]["frozen_sha256"] == lm["frozen_sha256"]
+    chk["protocol_lock"] = P["lock_sha256"] == lm["lock_sha256"]
+    chk["cells_hash"] = sha256_file(rd / lm["cells_file"]) == lm["cells_sha256"]
+    for name in ("lists", "models", "scores", "soft", "nuisance"):
+        chk[f"{name}_hash"] = hashed(lm.get(name, {}))
+    cman = load_json(rd / lm["costs_manifest"])["entries"]
+    need: dict[int, set[str]] = {}
+    if chk["cells_hash"]:
+        cells = pd.read_csv(rd / lm["cells_file"])
+        for b, sc, w in cells[["block", "scenario", "world"]].drop_duplicates().itertuples(index=False):
+            need.setdefault(int(b), set()).add(cost_rel(cfg, lm["lists"][str(b)]["dataset"], int(b), sc, w))
+    rels = sorted(r for v in need.values() for r in v)
+    chk["costs_hash"] = bool(rels) and all(r in cman and (rd / "costs" / f"{r}.parquet").is_file()
+                                           and sha256_file(rd / "costs" / f"{r}.parquet") == cman[r]["sha256"] for r in rels)
+    chk["ids_consistent"] = False
+    if all(chk[k] for k in ("lists_hash", "nuisance_hash", "costs_hash")):
+        same = True
+        for b, rs in need.items():
+            ids = np.load(rd / lm["lists"][str(b)]["path"])["ids"]
+            same &= np.unique(ids).size == ids.size
+            paths = [rd / "costs" / f"{r}.parquet" for r in rs] + [rd / v["path"] for v in lm["nuisance"].values() if int(v["block"]) == b]
+            same &= all(np.array_equal(read_columns(p, ["row_id"])["row_id"].to_numpy(np.int64), ids) for p in paths)
+        chk["ids_consistent"] = bool(same)
+    if not all(chk.values()):
+        raise AcceptanceError(f"解封前核验失败：{[k for k, v in chk.items() if not v]}，拒绝解封")
+    return {"run": run, "cfg": cfg, "lm": lm, "fz": fz, "P": P, "checks": chk}
+
+
+def evaluate(rd: Path) -> None:
+    t0 = time.perf_counter()
+    pre = verify_before_unseal(rd)
+    run, cfg, lm, fz, P, vchk = (pre[k] for k in ("run", "cfg", "lm", "fz", "P", "checks"))
     sealed_at = dt.datetime.fromtimestamp((rd / "formal" / "lists_manifest.json").stat().st_mtime, dt.timezone.utc)
     cred = UnsealCredential(run["run_id"], run["mode"], tuple(int(b) for b in P["blocks"]), lm["protocol_sha256"],
                             lm["frozen_sha256"], lm["approval_sha256"], _verified=True)
@@ -146,17 +182,11 @@ def evaluate(rd: Path) -> None:
     Dg = P["diagnostics"]
     first = P["blocks"][:Dg["first_blocks"]]
     pv_rows, orc_rows, sw_rows, small_rows, stress_rows = [], [], [], [], []
-    cost_ok = True
     join_ok = True
-    first_ok_time = None
 
     def costs(ds: str, b: int, sc: str, w: str, ids: np.ndarray) -> np.ndarray:
-        nonlocal cost_ok
-        proxy = cfg.raw["costs"]["tiered"].get(sc, "").startswith("proxy")
-        rel = f"{ds}/b{b}/{sc}/{w}/eval" if proxy else f"{ds}/b{b}/{sc}/eval"
-        p = rd / "costs" / f"{rel}.parquet"
-        cost_ok &= rel in cman and sha256_file(p) == cman[rel]["sha256"]
-        t = read_columns(p, ["row_id", *[f"c_A{j}" for j in range(k)]])
+        rel = cost_rel(cfg, ds, b, sc, w)                                # 哈希已在解封前核验
+        t = read_columns(rd / "costs" / f"{rel}.parquet", ["row_id", *[f"c_A{j}" for j in range(k)]])
         if not np.array_equal(t["row_id"].to_numpy(np.int64), ids):
             raise AcceptanceError(f"成本表 {rel} 与名单行序不一致")
         return t[[f"c_A{j}" for j in range(k)]].to_numpy(np.int64)
@@ -273,8 +303,6 @@ def evaluate(rd: Path) -> None:
                     regs.append(1000 * (o - float(x["mu"][idx][np.arange(nr), ab_].sum())) / nr)
                 small_rows.append({"block": b, "q": q, "method": meth, "exact_regret_per_1000_mean": float(np.mean(regs)),
                                    "exact_regret_per_1000_max": float(np.max(regs)), "min_regret": float(np.min(regs))})
-        if first_ok_time is None:
-            first_ok_time = dt.datetime.now(dt.timezone.utc).isoformat(timespec="milliseconds")
     pv = pd.DataFrame(pv_rows)
     pv.to_csv(rd / "policy_value.csv", index=False)
     orc = pd.DataFrame(orc_rows)
@@ -410,8 +438,6 @@ def evaluate(rd: Path) -> None:
         invalid.append("复算花费与名单登记不一致")
     if (pv.spend_recomputed > pv.budget).any():
         invalid.append("复算发现超支")
-    if not cost_ok:
-        invalid.append("成本表哈希不符")
     if not join_ok:
         invalid.append("ID join 不是一对一")
     u_fail = int(orc.u_lt_w.sum())
@@ -448,7 +474,7 @@ def evaluate(rd: Path) -> None:
                             "summary_generated_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="milliseconds"),
                             "retries": sum(1 for e in m6 if e.get("retry_of"))}, ensure_ascii=False) + "\n")
     t_first = dt.datetime.fromisoformat(first_ok.replace("Z", "+00:00")) if first_ok else None
-    es = {"verification": {**vchk, "costs_hash": cost_ok, "id_join_one_to_one": join_ok},
+    es = {"verification": {**vchk, "id_join_one_to_one": join_ok},
           "oracle": {"u_lt_w_failures": u_fail, "certified_share": float((orc.oracle_claim == "CERTIFIED").mean()),
                      "small_batches": int(P["oracle"]["small_batches"]), "batch_rows": int(P["oracle"]["batch_rows"])},
           "switch": sw_ok, "diagnostics": {"g0_all_zero": g0_zero, "gneg_oracle_all_a0": gneg_a0},

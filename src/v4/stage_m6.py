@@ -27,7 +27,7 @@ import yaml
 
 from src.v3.errors import AcceptanceError, DependencyError, WaitUser
 from src.v3.implicit import soft_policy
-from src.v3.run import StageResult, atomic_write_bytes, atomic_write_json, load_json, sha256_file
+from src.v3.run import StageResult, atomic_write_bytes, atomic_write_json, load_json, sha256_file, verify_stage
 from src.v4 import data as D
 from src.v4 import formal as FM
 from src.v4 import methods as MS
@@ -69,9 +69,16 @@ def run_evaluate(ctx: RunContext) -> int:
     if ctx.approval is None:
         raise WaitUser("H2：--evaluate 需要签收文件（--approval）")
     PR.verify_signoff(ctx.run_dir, Path(ctx.approval), ctx.run_id, home=ctx.home, allow_simulated=False)
+    refuse_second_evaluation(ctx.run_dir)
     st = execute_stage(ctx, "M6")
     print(f"[run_v4] M6 → {st}")
     return EXIT_OK if st == "PASS" else EXIT_WAIT if st == "WAIT_USER" else 4
+
+
+def refuse_second_evaluation(rd: Path) -> None:
+    """正式评价只做一次：M6 已通过即拒绝再次解封（中途崩溃、未形成通过清单的续算不受影响）。"""
+    if verify_stage(rd, "M6")[0] == "PASS":
+        raise AcceptanceError("M6 已通过：正式评价只做一次，不得重复解封；改动须新运行并由负责人决定")
 
 
 def run_m6(ctx: RunContext) -> StageResult:
@@ -167,6 +174,7 @@ def evaluate_core(ctx: RunContext, ver: dict[str, Any], approval: Path, freeze_d
     scores_idx: dict[str, Any] = {}
     soft_idx: dict[str, Any] = {}
     lists_idx: dict[str, Any] = {}
+    nuis_idx: dict[str, Any] = {}
     timing: dict[str, Any] = {}
     peak_cells = 0
 
@@ -243,6 +251,9 @@ def evaluate_core(ctx: RunContext, ver: dict[str, Any], approval: Path, freeze_d
                 scores_idx[f"{blw.key}/s{P['seed']}"] = {"path": str(sp_.relative_to(rd)), "sha256": sha256_file(sp_), "scores": sh}
                 r4, l4 = FM.decode_all(blw, lock, rw["scores"], "eval", qd, only=mins)
                 add(b, w, P["seed"], "S0", "q", r4, l4, mats, "diag_world", sh)
+        for w in dict.fromkeys([P["primary_world"], *([*Dg["worlds"], "Gneg"] if b in first else [])]):
+            np_ = rd / "nuisance" / it["dataset"] / f"b{b}" / w / "y" / "eval.parquet"
+            nuis_idx[f"{it['dataset']}/b{b}/{w}"] = {"path": str(np_.relative_to(rd)), "sha256": sha256_file(np_), "block": int(b)}
         buf = io.BytesIO()
         np.savez(buf, ids=ids, actions=np.stack(mats))
         lp = rd / "formal" / "lists" / f"b{b}.npz"
@@ -268,6 +279,7 @@ def evaluate_core(ctx: RunContext, ver: dict[str, Any], approval: Path, freeze_d
     same_score = cdf[cdf.layer.isin(["main", "extrapolation"])].groupby(["block", "method"])["score_sha"].nunique().max()
     lm = {"schema": "upliftopt-v4.0/lists_manifest", "run_id": ctx.run_id, "cells_file": str(cp.relative_to(rd)),
           "cells_sha256": sha256_file(cp), "lists": lists_idx, "models": models_idx, "scores": scores_idx, "soft": soft_idx,
+          "nuisance": nuis_idx,
           "protocol_sha256": ver["freeze"]["protocol_sha256"], "frozen_sha256": ver["freeze"]["frozen_sha256"],
           "approval": str(approval), "approval_sha256": ver["signoff_sha256"], "freeze_dir": str(fz.relative_to(rd)) if fz != rd else ".",
           "lock_sha256": lock["sha256"], "costs_manifest": "costs_manifest_formal.json" if ctx.mode == "full" else "costs_manifest.json",
@@ -296,7 +308,7 @@ def evaluate_core(ctx: RunContext, ver: dict[str, Any], approval: Path, freeze_d
     outputs += [rd / n for n in names]
     es = load_json(rd / "eval_summary.json")
     C = load_json(rd / "contrasts.json")
-    checks.append(ctx.check("M6.isolated", "独立进程核验签收、权重、成本表与名单后才接入 Eval 的 A、Y 与 μ*；按 ID 一对一 join；只回传汇总",
+    checks.append(ctx.check("M6.isolated", "独立进程先核验签收、权重、分数、公共预测、成本表与名单（含 ID 一致），之后才接入 Eval 的 A、Y 与 μ*；按 ID 一对一 join；只回传汇总",
                             es["verification"], all(es["verification"].values()), t0=t2, evidence=rd / "eval_summary.json"))
     pr = C["primary"]
     checks.append(ctx.check("M6.primary", f"主比较 {P['primary']['contrast'][0]} − {P['primary']['contrast'][1]}（q 8/22/40 等权，"
